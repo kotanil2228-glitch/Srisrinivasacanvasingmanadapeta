@@ -12,7 +12,10 @@
                     Transaction ID: <strong style="color: var(--primary-blue);">{{ tx['transaction_id'] }}</strong> | Mandapeta, East Godavari
                 </div>
             </div>
-            <div style="display: flex; gap: 8px;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <a href="{{ url_for('admin_transaction_edit', tx_id=tx['transaction_id']) }}" class="btn btn-secondary btn-sm" style="background: var(--gold-primary); color: #000; font-weight: 700;">
+                    ✏️ Edit Application
+                </a>
                 <a href="{{ url_for('admin_transactions') }}" class="btn btn-outline btn-sm">
                     &larr; All Transactions
                 </a>
@@ -23,6 +26,13 @@
                 {% endif %}
             </div>
         </div>
+
+                {% if tx['is_admin_edited'] %}
+        <div style="background: #EFF6FF; border: 1.5px solid #93C5FD; border-left: 5px solid #2563EB; border-radius: var(--border-radius-sm); padding: 14px 18px; margin-bottom: 22px; font-size: 0.92rem; color: #1E40AF;">
+            <strong>📝 Administrative Correction Audit:</strong> This application was modified by Sri Srinivasa Canvasing office on <strong>{{ tx['admin_edit_timestamp'] }}</strong>.<br>
+            <strong>Office Reason:</strong> {{ tx['admin_edit_notes'] or 'Standard weighbridge / destination reconciliation' }}
+        </div>
+        {% endif %}
 
         <!-- Section 1: Approval Status Box -->
         <div style="padding: 20px; border-radius: var(--border-radius-sm); margin-bottom: 24px;

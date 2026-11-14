@@ -49,6 +49,70 @@
         </a>
     </div>
 
+        <!-- Administrative Notifications Feed (Visible when admin updates profile or transactions) -->
+    {% if notifications %}
+        <div style="background: #FFFFFF; border: 2px solid var(--gold-primary); border-radius: var(--border-radius-md); padding: 22px; margin-bottom: 30px; box-shadow: 0 4px 16px rgba(212, 175, 55, 0.15);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.4rem;">📢</span>
+                    <h3 style="color: var(--primary-blue); font-size: 1.2rem; margin: 0;">
+                        Important Office Updates & Administrative Notices
+                    </h3>
+                    {% if unread_notifications_count > 0 %}
+                        <span class="badge" style="background: #EF4444; color: #FFF; font-weight: 700; border-radius: 12px; padding: 2px 10px;">
+                            {{ unread_notifications_count }} Unread
+                        </span>
+                    {% endif %}
+                </div>
+                {% if unread_notifications_count > 0 %}
+                    <form method="POST" action="{{ url_for('farmer_mark_all_notifications_read') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline btn-sm" style="font-size: 0.82rem; padding: 4px 10px;">
+                            ✓ Mark All as Read
+                        </button>
+                    </form>
+                {% endif %}
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+                {% for n in notifications %}
+                    <div style="padding: 14px 16px; border-radius: 6px; border: 1px solid #E2E8F0; 
+                        {% if not n['is_read'] %} background: #FEFCE8; border-left: 5px solid var(--gold-primary); {% else %} background: #F8FAFC; border-left: 5px solid #94A3B8; {% endif %}">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+                            <strong style="color: var(--primary-blue); font-size: 0.98rem;">
+                                {% if not n['is_read'] %}🔔 {% endif %}{{ n['title'] }}
+                            </strong>
+                            <span style="font-size: 0.8rem; color: #64748B;">{{ n['created_at'] }}</span>
+                        </div>
+                        <p style="margin: 6px 0 8px; font-size: 0.92rem; color: #334155; line-height: 1.5;">
+                            {{ n['message'] }}
+                        </p>
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem;">
+                            {% if n['transaction_id'] %}
+                                <a href="{{ url_for('farmer_transaction_details', tx_id=n['transaction_id']) }}" style="color: var(--gold-hover); font-weight: 600; text-decoration: underline;">
+                                    View Affected Transaction ({{ n['transaction_id'] }}) &rarr;
+                                </a>
+                            {% else %}
+                                <span style="color: #64748B;">Account Profile Update</span>
+                            {% endif %}
+
+                            {% if not n['is_read'] %}
+                                <form method="POST" action="{{ url_for('farmer_dismiss_notification', notif_id=n['id']) }}" style="display: inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" style="background: none; border: none; color: #64748B; font-size: 0.82rem; cursor: pointer; text-decoration: underline;">
+                                        Dismiss
+                                    </button>
+                                </form>
+                            {% else %}
+                                <span style="color: #10B981; font-size: 0.8rem;">✓ Read</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+
     <!-- Navigation Hub (Options 1-8) -->
     <div style="background: rgba(248, 250, 252, 0.95); border: 1px solid #E2E8F0; border-radius: var(--border-radius-md); padding: 20px; margin-bottom: 30px;">
         <h3 style="color: var(--primary-blue); font-size: 1.15rem; margin-bottom: 14px; font-weight: 700;">

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Transaction {{ tx['transaction_id'] }} - Admin{% endblock %}
+
+{% block content %}
+<div style="max-width: 760px; margin: 0 auto;">
+    <div class="content-card">
+        <div class="card-header-styled">
+            <div>
+                <h2 class="card-title">✏️ Edit Paddy Application Details</h2>
+                <div style="color: var(--text-muted); font-size: 0.95rem; margin-top: 4px;">
+                    Lot: <strong style="color: var(--primary-blue);">{{ tx['transaction_id'] }}</strong> | Farmer: <strong>{{ tx['farmer_name'] }}</strong> ({{ mask_mobile(tx['farmer_mobile']) }})
+                </div>
+            </div>
+            <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
+                &larr; Back to Audit View
+            </a>
+        </div>
+
+        <div style="background: #FFFBEB; border: 1.5px solid var(--gold-border); border-radius: var(--border-radius-sm); padding: 14px 18px; margin-bottom: 24px; font-size: 0.92rem; color: #92400E;">
+            ℹ️ <strong>Administrative Override Notice:</strong> You have full administrative authority to correct rice mill assignments, vehicle details, bag counts, weights, or variety mistakes. Upon saving, an official notification will be posted to the farmer's dashboard.
+        </div>
+
+        <form method="POST" action="{{ url_for('admin_transaction_edit', tx_id=tx['transaction_id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <!-- Destination Rice Mill Dropdown -->
+            <div class="form-group">
+                <label class="form-label" for="rice_mill_id">Destination Rice Mill *</label>
+                <select id="rice_mill_id" name="rice_mill_id" class="form-select" required>
+                    <option value="">-- Choose Authorized Rice Mill --</option>
+                    {% for mill in mills %}
+                        <option value="{{ mill['id'] }}" {% if (tx['rice_mill_id'] and tx['rice_mill_id'] == mill['id']) or (selected_mill_id == mill['id']) %}selected{% endif %}>
+                            {{ mill['mill_name'] }} {% if mill['location'] %}({{ mill['location'] }}){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+                <div class="form-text-muted">Select the authorized partner rice mill receiving this paddy lot.</div>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="paddy_type">Paddy Variety / Type *</label>
+                    <input type="text" id="paddy_type" name="paddy_type" class="form-control" value="{{ paddy_type if paddy_type is not none else tx['paddy_type'] }}" required placeholder="e.g. MTU 1010, BPT 5204, Swarna 7029">
+                    <div class="form-text-muted">Paddy grain variety or commercial lot code.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="number_of_bags">Total Bag Count *</label>
+                    <input type="number" id="number_of_bags" name="number_of_bags" class="form-control" value="{{ number_of_bags if number_of_bags is not none else tx['number_of_bags'] }}" required min="1" max="10000" placeholder="e.g. 250">
+                    <div class="form-text-muted">Standard 75 kg or 70 kg jute/plastic bags.</div>
+                </div>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="vehicle_number">Vehicle Registration Number *</label>
+                    <input type="text" id="vehicle_number" name="vehicle_number" class="form-control" value="{{ vehicle_number if vehicle_number is not none else tx['vehicle_number'] }}" required placeholder="e.g. AP 05 TX 1234">
+                    <div class="form-text-muted">Lorry, tractor, or auto registration plate.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="vehicle_weight_kg">Recorded Gross Weight (KG) *</label>
+                    <input type="number" step="0.1" id="vehicle_weight_kg" name="vehicle_weight_kg" class="form-control" value="{{ vehicle_weight_kg if vehicle_weight_kg is not none else tx['vehicle_weight_kg'] }}" required min="1" placeholder="e.g. 18750.0">
+                    <div class="form-text-muted">Weighbridge slip gross weight in kilograms.</div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="driver_mobile">Driver Mobile Contact *</label>
+                <input type="tel" id="driver_mobile" name="driver_mobile" class="form-control" value="{{ driver_mobile if driver_mobile is not none else tx['driver_mobile'] }}" required maxlength="10" placeholder="10-digit mobile number">
+                <div class="form-text-muted">Driver contact for delivery dispatch verification.</div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="edit_notes">Reason for Modification / Office Notes *</label>
+                <input type="text" id="edit_notes" name="edit_notes" class="form-control" value="{{ edit_notes or '' }}" placeholder="e.g. Corrected destination rice mill and adjusted bag count per Mandapeta weighbridge slip" required>
+                <div class="form-text-muted">This explanation will be logged and communicated to the farmer on their dashboard.</div>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 28px;">
+                <button type="submit" class="btn btn-primary" style="flex: 2; padding: 12px;">
+                    💾 Save Application Changes & Notify Farmer
+                </button>
+                <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline" style="flex: 1;">
+                    Cancel
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -65,6 +65,19 @@
             </div>
         </div>
 
+                <!-- Administrative Edit Notice (Visible to Farmer) -->
+        {% if tx['is_admin_edited'] %}
+            <div style="background: #EFF6FF; border: 1.5px solid #93C5FD; border-left: 6px solid #2563EB; border-radius: var(--border-radius-sm); padding: 16px 20px; margin-bottom: 24px; font-size: 0.92rem; color: #1E40AF;">
+                <div style="font-weight: 700; font-size: 1rem; margin-bottom: 4px;">
+                    📝 Official Administrative Correction Applied
+                </div>
+                <div>
+                    Sri Srinivasa Canvasing office reviewed and updated this paddy lot application on <strong>{{ tx['admin_edit_timestamp'] }}</strong>.<br>
+                    <strong>Office Explanation / Notes:</strong> {{ tx['admin_edit_notes'] or 'Standard weighbridge / destination reconciliation' }}
+                </div>
+            </div>
+        {% endif %}
+
         <!-- Payment Settlement Status Card (Visible to Farmer) -->
         <div style="padding: 18px 20px; border-radius: var(--border-radius-sm); margin-bottom: 24px;
             {% if tx['payment_status'] == 'COMPLETED' %}

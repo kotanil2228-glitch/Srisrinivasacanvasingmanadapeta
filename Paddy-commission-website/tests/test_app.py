@@ -929,5 +929,199 @@ class SriSrinivasaCanvasingTestCase(unittest.TestCase):
         self.assertEqual(tx_row["payment_status"], "PENDING")
         self.assertIsNone(tx_row["payment_timestamp"])
 
+
+    def test_41_admin_can_change_username_and_password(self):
+        """41. Admin can change their username and password from the security settings page."""
+        self.login_admin()
+
+        # View change credentials page
+        res = self.client.get("/admin/change-credentials")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(b"Administrator Security Settings", res.data)
+
+        # Update credentials
+        post_res = self.client.post("/admin/change-credentials", data={
+            "csrf_token": "test-csrf-token",
+            "current_password": "Admin@123",
+            "new_username": "srinivasa_lead",
+            "new_password": "SuperSecret#2026",
+            "confirm_password": "SuperSecret#2026"
+        }, follow_redirects=True)
+        self.assertEqual(post_res.status_code, 200)
+        self.assertIn(b"Administrator credentials updated successfully", post_res.data)
+
+        # Verify DB record
+        admin_row = db.query_db("SELECT * FROM admins WHERE username = 'srinivasa_lead'", one=True)
+        self.assertIsNotNone(admin_row)
+        self.assertTrue(auth.verify_password("SuperSecret#2026", admin_row["password_hash"]))
+
+        # Logout and verify old credentials fail
+        self.client.get("/admin/logout", follow_redirects=True)
+        fail_login = self.login_admin("admin", "Admin@123")
+        self.assertIn(b"Invalid administrator credentials", fail_login.data)
+
+        # Verify new credentials succeed
+        success_login = self.login_admin("srinivasa_lead", "SuperSecret#2026")
+        self.assertIn(b"Administrator Management Console", success_login.data)
+
+    def test_42_admin_change_credentials_rejects_wrong_current_password(self):
+        """42. Changing credentials fails if current password is wrong or mismatch."""
+        self.login_admin()
+
+        post_res = self.client.post("/admin/change-credentials", data={
+            "csrf_token": "test-csrf-token",
+            "current_password": "WrongCurrentPassword",
+            "new_username": "new_admin_user",
+            "new_password": "ValidNewPass#123",
+            "confirm_password": "ValidNewPass#123"
+        }, follow_redirects=True)
+        self.assertEqual(post_res.status_code, 200)
+        self.assertIn(b"Current password entered is incorrect", post_res.data)
+
+        # Verify DB record remains unchanged
+        admin_row = db.query_db("SELECT * FROM admins WHERE username = 'admin'", one=True)
+        self.assertIsNotNone(admin_row)
+
+    def test_43_unauthorized_users_cannot_access_change_credentials(self):
+        """43. Farmers or unauthenticated visitors cannot access admin change credentials."""
+        # Unauthenticated
+        res = self.client.get("/admin/change-credentials", follow_redirects=True)
+        self.assertIn(b"Administrator Login", res.data)
+
+        # As farmer
+        self.register_farmer("Sec Farmer", "9848099899", "123456789099", "Mandapeta", "Pass@12345")
+        self.login_farmer("9848099899", "Pass@12345")
+        res_farmer = self.client.get("/admin/change-credentials", follow_redirects=True)
+        self.assertIn(b"Administrator Login", res_farmer.data)
+
+
+    def test_44_admin_can_edit_farmer_profile_and_farmer_gets_notification(self):
+        """44. Admin can edit farmer registration mistakes and farmer sees notification on dashboard."""
+        self.register_farmer("Anil Kotta", "9848099771", "123456789012", "Manda", "Pass@12345")
+        farmer = db.query_db("SELECT id FROM farmers WHERE mobile = '9848099771'", one=True)
+        f_id = farmer["id"]
+
+        self.login_admin()
+        # View edit page
+        get_res = self.client.get(f"/admin/farmers/{f_id}/edit")
+        self.assertEqual(get_res.status_code, 200)
+        self.assertIn(b"Edit Farmer Account", get_res.data)
+
+        # Submit corrections
+        post_res = self.client.post(f"/admin/farmers/{f_id}/edit", data={
+            "csrf_token": "test-csrf-token",
+            "name": "Anil Kota",
+            "mobile": "9848099772",
+            "aadhaar": "123456789012",
+            "village": "Mandapeta",
+            "edit_notes": "Corrected spelling of name and updated primary mobile number"
+        }, follow_redirects=True)
+        self.assertEqual(post_res.status_code, 200)
+        self.assertIn(b"profile updated successfully", post_res.data)
+
+        # Verify DB updated
+        updated_f = db.query_db("SELECT * FROM farmers WHERE id = ?", (f_id,), one=True)
+        self.assertEqual(updated_f["name"], "Anil Kota")
+        self.assertEqual(updated_f["mobile"], "9848099772")
+        self.assertEqual(updated_f["village"], "Mandapeta")
+
+        # Verify notification created
+        notif = db.query_db("SELECT * FROM notifications WHERE farmer_id = ? ORDER BY id DESC LIMIT 1", (f_id,), one=True)
+        self.assertIsNotNone(notif)
+        self.assertEqual(notif["is_read"], 0)
+        self.assertIn("Corrected spelling of name", notif["message"])
+
+        # Farmer logs in with updated mobile and views dashboard
+        self.login_farmer("9848099772", "Pass@12345")
+        dash_res = self.client.get("/farmer/dashboard")
+        self.assertEqual(dash_res.status_code, 200)
+        self.assertIn(b"Important Office Updates", dash_res.data)
+        self.assertIn(b"Corrected spelling of name", dash_res.data)
+
+        # Farmer dismisses notification
+        dismiss_res = self.client.post(f"/farmer/notifications/{notif['id']}/dismiss", data={
+            "csrf_token": "test-csrf-token"
+        }, follow_redirects=True)
+        self.assertEqual(dismiss_res.status_code, 200)
+        updated_notif = db.query_db("SELECT is_read FROM notifications WHERE id = ?", (notif["id"],), one=True)
+        self.assertEqual(updated_notif["is_read"], 1)
+
+    def test_45_admin_can_edit_farmer_application_and_farmer_gets_notification(self):
+        """45. Admin can edit application details (bags, vehicle, weight, mill) and farmer is notified."""
+        self.register_farmer("Lot Farmer", "9848099773", "123456789015", "Mandapeta", "Pass@12345")
+        self.login_farmer("9848099773", "Pass@12345")
+        mill = db.query_db("SELECT id FROM rice_mills WHERE is_active = 1 LIMIT 1", one=True)
+
+        self.client.post("/farmer/transactions/new", data={
+            "csrf_token": "test-csrf-token",
+            "rice_mill_id": str(mill["id"]),
+            "paddy_type": "Unknown Variety",
+            "number_of_bags": "100",
+            "vehicle_number": "AP 05 OLD 1111",
+            "vehicle_weight_kg": "7500",
+            "driver_mobile": "9848011111"
+        }, follow_redirects=True)
+
+        tx = db.query_db("SELECT transaction_id, farmer_id FROM transactions WHERE vehicle_number = 'AP 05 OLD 1111'", one=True)
+        tx_id = tx["transaction_id"]
+        f_id = tx["farmer_id"]
+
+        # Admin logs in and edits application
+        self.login_admin()
+        edit_view = self.client.get(f"/admin/transactions/{tx_id}/edit")
+        self.assertEqual(edit_view.status_code, 200)
+        self.assertIn(b"Edit Paddy Application Details", edit_view.data)
+
+        post_edit = self.client.post(f"/admin/transactions/{tx_id}/edit", data={
+            "csrf_token": "test-csrf-token",
+            "rice_mill_id": str(mill["id"]),
+            "paddy_type": "Swarna MTU 7029",
+            "number_of_bags": "250",
+            "vehicle_number": "AP 05 NEW 9999",
+            "vehicle_weight_kg": "18750",
+            "driver_mobile": "9848099999",
+            "edit_notes": "Weighbridge weight slip reconciliation and variety confirmed"
+        }, follow_redirects=True)
+        self.assertEqual(post_edit.status_code, 200)
+        self.assertIn(b"application successfully updated", post_edit.data)
+
+        # Check DB updated
+        tx_db = db.query_db("SELECT * FROM transactions WHERE transaction_id = ?", (tx_id,), one=True)
+        self.assertEqual(tx_db["paddy_type"], "Swarna MTU 7029")
+        self.assertEqual(tx_db["number_of_bags"], 250)
+        self.assertEqual(tx_db["vehicle_number"], "AP 05 NEW 9999")
+        self.assertEqual(tx_db["is_admin_edited"], 1)
+        self.assertIn("Weighbridge weight slip", tx_db["admin_edit_notes"])
+
+        # Farmer logs in and views dashboard notification & details
+        self.login_farmer("9848099773", "Pass@12345")
+        dash_res = self.client.get("/farmer/dashboard")
+        self.assertIn(b"Paddy Lot Application Updated", dash_res.data)
+        self.assertIn(b"Swarna MTU 7029", dash_res.data)
+
+        # Farmer views transaction details
+        det_res = self.client.get(f"/farmer/transactions/{tx_id}")
+        self.assertIn(b"Official Administrative Correction Applied", det_res.data)
+        self.assertIn(b"Weighbridge weight slip reconciliation", det_res.data)
+
+    def test_46_unauthorized_users_cannot_edit_farmers_or_transactions(self):
+        """46. Unauthenticated visitors and farmers cannot access admin edit endpoints."""
+        # Unauthenticated
+        res1 = self.client.get("/admin/farmers/1/edit", follow_redirects=True)
+        self.assertIn(b"Administrator Login", res1.data)
+
+        res2 = self.client.get("/admin/transactions/SSC-TEST/edit", follow_redirects=True)
+        self.assertIn(b"Administrator Login", res2.data)
+
+        # As logged-in farmer
+        self.register_farmer("Reg Farmer", "9848099774", "123456789016", "Mandapeta", "Pass@12345")
+        self.login_farmer("9848099774", "Pass@12345")
+
+        f_res1 = self.client.get("/admin/farmers/1/edit", follow_redirects=True)
+        self.assertIn(b"Administrator Login", f_res1.data)
+
+        f_res2 = self.client.get("/admin/transactions/SSC-TEST/edit", follow_redirects=True)
+        self.assertIn(b"Administrator Login", f_res2.data)
+
 if __name__ == "__main__":
     unittest.main()
