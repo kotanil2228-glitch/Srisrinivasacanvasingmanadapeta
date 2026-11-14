@@ -134,9 +134,14 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
-                                    Review &rarr;
-                                </a>
+                                <div style="display: flex; gap: 4px;">
+                                    <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
+                                        Review &rarr;
+                                    </a>
+                                    <a href="{{ url_for('admin_transaction_edit', tx_id=tx['transaction_id']) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.82rem;">
+                                        ✏️ Edit
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     {% endfor %}

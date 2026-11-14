@@ -18,6 +18,9 @@
             <a href="{{ url_for('admin_transactions') }}" class="btn btn-primary btn-sm">
                 📋 All Transactions
             </a>
+            <a href="{{ url_for('admin_change_credentials') }}" class="btn btn-outline btn-sm" style="color: var(--primary-blue); border-color: var(--gold-primary);">
+                🔐 Change Credentials
+            </a>
             <a href="{{ url_for('admin_logout') }}" class="btn btn-outline btn-sm" style="color: #DC2626; border-color: #DC2626;">
                 Logout
             </a>
@@ -93,8 +96,11 @@
             <a href="{{ url_for('admin_transactions') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start;">
                 8. 🔍 Search & Filter Engine
             </a>
+            <a href="{{ url_for('admin_change_credentials') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start; color: var(--gold-hover); border-color: var(--gold-primary);">
+                9. 🔐 Admin Security & Credentials
+            </a>
             <a href="{{ url_for('admin_logout') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start; color: #DC2626; border-color: #FCA5A5;">
-                9. 🚪 Administrator Logout
+                10. 🚪 Administrator Logout
             </a>
         </div>
     </div>

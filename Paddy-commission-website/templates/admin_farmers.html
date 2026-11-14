@@ -30,6 +30,7 @@
                         <th>Village</th>
                         <th>Registered On</th>
                         <th>Total Lots</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -43,6 +44,11 @@
                             <td>{{ f['created_at'][:10] if f['created_at'] else 'N/A' }}</td>
                             <td>
                                 <span class="badge badge-active">{{ f['tx_count'] or 0 }} lots</span>
+                            </td>
+                            <td>
+                                <a href="{{ url_for('admin_farmer_edit', farmer_id=f['id']) }}" class="btn btn-outline btn-sm">
+                                    ✏️ Edit Profile
+                                </a>
                             </td>
                         </tr>
                     {% endfor %}

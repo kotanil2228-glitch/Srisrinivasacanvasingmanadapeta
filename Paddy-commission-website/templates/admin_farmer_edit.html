@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Farmer Profile #{{ farmer['id'] }} - Admin{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 0 auto;">
+    <div class="content-card">
+        <div class="card-header-styled">
+            <div>
+                <h2 class="card-title">✏️ Edit Farmer Account & Registration Details</h2>
+                <div style="color: var(--text-muted); font-size: 0.95rem; margin-top: 4px;">
+                    Farmer ID: <strong>#{{ farmer['id'] }}</strong> | Current Name: <strong>{{ farmer['name'] }}</strong>
+                </div>
+            </div>
+            <a href="{{ url_for('admin_farmers') }}" class="btn btn-outline btn-sm">
+                &larr; Back to Farmers Directory
+            </a>
+        </div>
+
+        <div style="background: #FFFBEB; border: 1.5px solid var(--gold-border); border-radius: var(--border-radius-sm); padding: 14px 18px; margin-bottom: 24px; font-size: 0.92rem; color: #92400E;">
+            ℹ️ <strong>Administrative Correction Notice:</strong> Any changes made to this farmer's registration (name, phone number, village, or Aadhaar) will automatically generate an official update notice on the <strong>Farmer's Dashboard</strong>.
+        </div>
+
+        <form method="POST" action="{{ url_for('admin_farmer_edit', farmer_id=farmer['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="name">Farmer Name *</label>
+                    <input type="text" id="name" name="name" class="form-control" value="{{ name if name is not none else farmer['name'] }}" required autofocus placeholder="e.g. Kota Anil Chowdary">
+                    <div class="form-text-muted">Full legal or customary name of farmer.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="mobile">Mobile Number (Login ID) *</label>
+                    <input type="tel" id="mobile" name="mobile" class="form-control" value="{{ mobile if mobile is not none else farmer['mobile'] }}" required maxlength="10" placeholder="10-digit mobile number">
+                    <div class="form-text-muted">Must be 10 digits starting with 6-9. Must be unique.</div>
+                </div>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="aadhaar">Aadhaar Number *</label>
+                    <input type="text" id="aadhaar" name="aadhaar" class="form-control" value="{{ aadhaar if aadhaar is not none else farmer['aadhaar'] }}" required maxlength="12" placeholder="12-digit Aadhaar number">
+                    <div class="form-text-muted">12 digits without spaces or dashes. Masked on farmer views.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="village">Village / Town *</label>
+                    <input type="text" id="village" name="village" class="form-control" value="{{ village if village is not none else farmer['village'] }}" required placeholder="e.g. Mandapeta / Alamuru / Dwarapudi">
+                    <div class="form-text-muted">Primary village/revenue jurisdiction.</div>
+                </div>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid #E2E8F0; margin: 20px 0;">
+
+            <div class="form-group">
+                <label class="form-label" for="new_password">Reset Farmer Password (Optional)</label>
+                <input type="password" id="new_password" name="new_password" class="form-control" placeholder="Leave blank to keep existing password" minlength="6" autocomplete="new-password">
+                <div class="form-text-muted">Only fill this if the farmer requested an administrative password reset.</div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="edit_notes">Reason for Modification / Office Notes *</label>
+                <input type="text" id="edit_notes" name="edit_notes" class="form-control" value="{{ edit_notes or '' }}" placeholder="e.g. Corrected spelling of farmer name and updated to new primary mobile number" required>
+                <div class="form-text-muted">This explanation will be recorded in the audit trail and displayed on the farmer's notification feed.</div>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 28px;">
+                <button type="submit" class="btn btn-primary" style="flex: 2; padding: 12px;">
+                    💾 Save & Notify Farmer
+                </button>
+                <a href="{{ url_for('admin_farmers') }}" class="btn btn-outline" style="flex: 1;">
+                    Cancel
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

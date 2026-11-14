@@ -6,6 +6,7 @@ Paddy Canvasing & Commission Business Web Application
 
 import os
 import sys
+import re
 import datetime
 from flask import (
     Flask,
@@ -242,6 +243,22 @@ def farmer_dashboard():
         (farmer_id,),
     )
 
+    notifications = db.query_db(
+        """
+        SELECT * FROM notifications
+        WHERE farmer_id = ?
+        ORDER BY id DESC
+        LIMIT 10
+        """,
+        (farmer_id,),
+    )
+
+    unread_notifications_count = db.query_db(
+        "SELECT COUNT(*) FROM notifications WHERE farmer_id = ? AND is_read = 0",
+        (farmer_id,),
+        one=True,
+    )[0]
+
     return render_template(
         "farmer_dashboard.html",
         farmer=farmer,
@@ -251,7 +268,44 @@ def farmer_dashboard():
         rejected_tx=rejected_tx,
         paid_tx=paid_tx,
         recent_transactions=recent_transactions,
+        notifications=notifications,
+        unread_notifications_count=unread_notifications_count,
     )
+
+
+@app.route("/farmer/notifications/<int:notif_id>/dismiss", methods=["POST"])
+@auth.farmer_required
+def farmer_dismiss_notification(notif_id):
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed.", "danger")
+        return redirect(url_for("farmer_dashboard"))
+
+    farmer_id = session.get("user_id")
+    db.query_db(
+        "UPDATE notifications SET is_read = 1 WHERE id = ? AND farmer_id = ?",
+        (notif_id, farmer_id),
+        commit=True,
+    )
+    return redirect(url_for("farmer_dashboard"))
+
+
+@app.route("/farmer/notifications/mark-all-read", methods=["POST"])
+@auth.farmer_required
+def farmer_mark_all_notifications_read():
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed.", "danger")
+        return redirect(url_for("farmer_dashboard"))
+
+    farmer_id = session.get("user_id")
+    db.query_db(
+        "UPDATE notifications SET is_read = 1 WHERE farmer_id = ?",
+        (farmer_id,),
+        commit=True,
+    )
+    flash("All notifications marked as read.", "info")
+    return redirect(url_for("farmer_dashboard"))
 
 
 # ---------------- NEW PADDY TRANSACTION ----------------
@@ -519,6 +573,77 @@ def admin_logout():
     session.clear()
     flash("Administrator session closed.", "info")
     return redirect(url_for("admin_login"))
+
+
+@app.route("/admin/change-credentials", methods=["GET", "POST"])
+@auth.admin_required
+def admin_change_credentials():
+    admin_id = session.get("user_id")
+    admin = db.query_db("SELECT * FROM admins WHERE id = ?", (admin_id,), one=True)
+    if not admin:
+        flash("Administrator record not found.", "danger")
+        return redirect(url_for("admin_login"))
+
+    if request.method == "POST":
+        token = request.form.get("csrf_token")
+        if not auth.validate_csrf(token):
+            flash("Security check failed. Please refresh and try again.", "danger")
+            return redirect(url_for("admin_change_credentials"))
+
+        current_password = request.form.get("current_password", "")
+        new_username = request.form.get("new_username", "").strip()
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        errors = []
+
+        # 1. Verify current password
+        stored_hash = admin["password_hash"]
+        if not stored_hash or not auth.verify_password(current_password, stored_hash):
+            errors.append("Current password entered is incorrect.")
+
+        # 2. Validate new username
+        if not new_username:
+            errors.append("Username cannot be empty.")
+        elif len(new_username) < 3 or len(new_username) > 50:
+            errors.append("Username must be between 3 and 50 characters.")
+        elif not re.match(r"^[a-zA-Z0-9_.-]+$", new_username):
+            errors.append("Username may only contain letters, numbers, underscores, dots, or hyphens.")
+        else:
+            existing = db.query_db(
+                "SELECT id FROM admins WHERE username = ? AND id != ?",
+                (new_username, admin_id),
+                one=True,
+            )
+            if existing:
+                errors.append(f"Username '{new_username}' is already in use by another administrator.")
+
+        # 3. Validate new password
+        if not new_password:
+            errors.append("New password cannot be empty.")
+        elif len(new_password) < 6:
+            errors.append("New password must be at least 6 characters long.")
+        elif new_password != confirm_password:
+            errors.append("New password and confirmation do not match.")
+
+        if errors:
+            for err in errors:
+                flash(err, "danger")
+            return render_template("admin_change_credentials.html", admin=admin, new_username=new_username)
+
+        # 4. Perform update
+        new_hash = auth.hash_password(new_password)
+        db.query_db(
+            "UPDATE admins SET username = ?, password_hash = ? WHERE id = ?",
+            (new_username, new_hash, admin_id),
+            commit=True,
+        )
+
+        session["username"] = new_username
+        flash(f"Administrator credentials updated successfully! New username: '{new_username}'.", "success")
+        return redirect(url_for("admin_dashboard"))
+
+    return render_template("admin_change_credentials.html", admin=admin, new_username=admin["username"])
 
 
 # ---------------- ADMINISTRATOR DASHBOARD ----------------
@@ -926,6 +1051,277 @@ def admin_farmers():
     return render_template("admin_farmers.html", farmers=farmers)
 
 
+# ---------------- ADMIN FARMER EDIT & MISTAKE CORRECTION ----------------
+
+@app.route("/admin/farmers/<int:farmer_id>/edit", methods=["GET", "POST"])
+@auth.admin_required
+def admin_farmer_edit(farmer_id):
+    farmer = db.query_db("SELECT * FROM farmers WHERE id = ?", (farmer_id,), one=True)
+    if not farmer:
+        flash("Farmer not found.", "danger")
+        return redirect(url_for("admin_farmers"))
+
+    if request.method == "POST":
+        token = request.form.get("csrf_token")
+        if not auth.validate_csrf(token):
+            flash("Security check failed. Please try again.", "danger")
+            return redirect(url_for("admin_farmer_edit", farmer_id=farmer_id))
+
+        name = request.form.get("name", "").strip()
+        mobile = request.form.get("mobile", "").strip()
+        aadhaar = request.form.get("aadhaar", "").strip()
+        village = request.form.get("village", "").strip()
+        new_password = request.form.get("new_password", "").strip()
+        edit_notes = request.form.get("edit_notes", "").strip()
+
+        errors = []
+        if not name:
+            errors.append("Farmer name is required.")
+        if not auth.validate_mobile(mobile):
+            errors.append("Valid 10-digit mobile number starting with 6, 7, 8, or 9 is required.")
+        else:
+            existing = db.query_db("SELECT id FROM farmers WHERE mobile = ? AND id != ?", (mobile, farmer_id), one=True)
+            if existing:
+                errors.append(f"Mobile number {mobile} is already registered with another farmer account.")
+
+        if not auth.validate_aadhaar(aadhaar):
+            errors.append("Valid 12-digit Aadhaar number is required.")
+
+        if not village:
+            errors.append("Village is required.")
+
+        if not edit_notes:
+            errors.append("Reason for modification is required for administrative audit trail.")
+
+        if new_password and len(new_password) < 6:
+            errors.append("New password must be at least 6 characters long.")
+
+        if errors:
+            for err in errors:
+                flash(err, "danger")
+            return render_template(
+                "admin_farmer_edit.html",
+                farmer=farmer,
+                name=name,
+                mobile=mobile,
+                aadhaar=aadhaar,
+                village=village,
+                edit_notes=edit_notes,
+            )
+
+        # Track changes for notification & audit log
+        changes = []
+        if name != farmer["name"]:
+            changes.append(f"Name updated to '{name}'")
+        if mobile != farmer["mobile"]:
+            changes.append(f"Mobile number updated to '{mobile}'")
+        if village != farmer["village"]:
+            changes.append(f"Village updated to '{village}'")
+        clean_new_aadhaar = re.sub(r"[\s\-]", "", aadhaar)
+        clean_old_aadhaar = re.sub(r"[\s\-]", "", farmer["aadhaar"] or "")
+        if clean_new_aadhaar != clean_old_aadhaar:
+            changes.append("Aadhaar details corrected")
+
+        # Database update
+        if new_password:
+            new_hash = auth.hash_password(new_password)
+            db.query_db(
+                "UPDATE farmers SET name = ?, mobile = ?, aadhaar = ?, village = ?, password_hash = ? WHERE id = ?",
+                (name, mobile, clean_new_aadhaar, village, new_hash, farmer_id),
+                commit=True,
+            )
+            changes.append("Account password reset by office")
+        else:
+            db.query_db(
+                "UPDATE farmers SET name = ?, mobile = ?, aadhaar = ?, village = ? WHERE id = ?",
+                (name, mobile, clean_new_aadhaar, village, farmer_id),
+                commit=True,
+            )
+
+        # Create notification for farmer
+        now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        change_summary = "; ".join(changes) if changes else "Account profile details confirmed"
+        notif_msg = (
+            f"Sri Srinivasa Canvasing office corrected your account registration details on {now_time}. "
+            f"Details: {change_summary}. Office Note: {edit_notes}"
+        )
+        db.create_notification(
+            farmer_id=farmer_id,
+            title="👤 Account Registration Details Updated by Office",
+            message=notif_msg,
+        )
+
+        flash(f"Farmer #{farmer_id} ({name}) profile updated successfully. Notification sent to farmer's dashboard.", "success")
+        return redirect(url_for("admin_farmers"))
+
+    return render_template(
+        "admin_farmer_edit.html",
+        farmer=farmer,
+        name=farmer["name"],
+        mobile=farmer["mobile"],
+        aadhaar=farmer["aadhaar"],
+        village=farmer["village"],
+    )
+
+
+# ---------------- ADMIN TRANSACTION / APPLICATION EDIT ----------------
+
+@app.route("/admin/transactions/<tx_id>/edit", methods=["GET", "POST"])
+@auth.admin_required
+def admin_transaction_edit(tx_id):
+    tx = db.query_db(
+        """
+        SELECT t.*, f.name AS farmer_name, f.mobile AS farmer_mobile, f.village AS farmer_village,
+               r.mill_name AS current_mill_name
+        FROM transactions t
+        JOIN farmers f ON t.farmer_id = f.id
+        LEFT JOIN rice_mills r ON t.rice_mill_id = r.id
+        WHERE t.transaction_id = ?
+        """,
+        (tx_id,),
+        one=True,
+    )
+    if not tx:
+        flash("Transaction not found.", "danger")
+        return redirect(url_for("admin_transactions"))
+
+    mills = db.query_db("SELECT id, mill_name, location FROM rice_mills WHERE is_active = 1 ORDER BY mill_name ASC")
+
+    if request.method == "POST":
+        token = request.form.get("csrf_token")
+        if not auth.validate_csrf(token):
+            flash("Security check failed. Please try again.", "danger")
+            return redirect(url_for("admin_transaction_edit", tx_id=tx_id))
+
+        rice_mill_id_str = request.form.get("rice_mill_id", "").strip()
+        paddy_type = request.form.get("paddy_type", "").strip()
+        number_of_bags_str = request.form.get("number_of_bags", "").strip()
+        vehicle_number = request.form.get("vehicle_number", "").strip().upper()
+        vehicle_weight_kg_str = request.form.get("vehicle_weight_kg", "").strip()
+        driver_mobile = request.form.get("driver_mobile", "").strip()
+        edit_notes = request.form.get("edit_notes", "").strip()
+
+        errors = []
+        if not rice_mill_id_str.isdigit():
+            errors.append("Please select a valid destination rice mill.")
+            selected_mill = None
+        else:
+            selected_mill = db.query_db("SELECT id, mill_name FROM rice_mills WHERE id = ?", (int(rice_mill_id_str),), one=True)
+            if not selected_mill:
+                errors.append("Selected rice mill does not exist.")
+
+        if not paddy_type:
+            errors.append("Paddy variety/type is required.")
+
+        try:
+            number_of_bags = int(number_of_bags_str)
+            if number_of_bags <= 0 or number_of_bags > 10000:
+                errors.append("Number of bags must be between 1 and 10,000.")
+        except ValueError:
+            errors.append("Number of bags must be a valid integer.")
+            number_of_bags = tx["number_of_bags"]
+
+        if not auth.validate_vehicle(vehicle_number):
+            errors.append("Please enter a valid vehicle registration number.")
+
+        try:
+            vehicle_weight_kg = float(vehicle_weight_kg_str)
+            if vehicle_weight_kg <= 0:
+                errors.append("Vehicle weight must be greater than zero.")
+        except ValueError:
+            errors.append("Vehicle weight must be a valid number.")
+            vehicle_weight_kg = tx["vehicle_weight_kg"]
+
+        if not auth.validate_mobile(driver_mobile):
+            errors.append("Driver mobile must be a valid 10-digit number.")
+
+        if not edit_notes:
+            errors.append("Reason for modification is required for administrative audit trail.")
+
+        if errors:
+            for err in errors:
+                flash(err, "danger")
+            return render_template(
+                "admin_transaction_edit.html",
+                tx=tx,
+                mills=mills,
+                selected_mill_id=int(rice_mill_id_str) if rice_mill_id_str.isdigit() else None,
+                paddy_type=paddy_type,
+                number_of_bags=number_of_bags,
+                vehicle_number=vehicle_number,
+                vehicle_weight_kg=vehicle_weight_kg,
+                driver_mobile=driver_mobile,
+                edit_notes=edit_notes,
+            )
+
+        # Track changes for notification
+        changes = []
+        if selected_mill and selected_mill["id"] != tx["rice_mill_id"]:
+            changes.append(f"Destination Rice Mill changed to '{selected_mill['mill_name']}'")
+        if paddy_type != tx["paddy_type"]:
+            changes.append(f"Variety changed from '{tx['paddy_type']}' to '{paddy_type}'")
+        if number_of_bags != tx["number_of_bags"]:
+            changes.append(f"Bags updated from {tx['number_of_bags']} to {number_of_bags}")
+        if vehicle_number != tx["vehicle_number"]:
+            changes.append(f"Vehicle updated to '{vehicle_number}'")
+        if abs(vehicle_weight_kg - tx["vehicle_weight_kg"]) > 0.01:
+            changes.append(f"Weight updated to {vehicle_weight_kg:,.1f} kg")
+        if driver_mobile != tx["driver_mobile"]:
+            changes.append(f"Driver contact updated to '{driver_mobile}'")
+
+        now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        mill_snapshot = selected_mill["mill_name"] if selected_mill else tx["rice_mill_name_snapshot"]
+
+        db.query_db(
+            """
+            UPDATE transactions
+            SET rice_mill_id = ?,
+                rice_mill_name_snapshot = ?,
+                paddy_type = ?,
+                number_of_bags = ?,
+                vehicle_number = ?,
+                vehicle_weight_kg = ?,
+                driver_mobile = ?,
+                is_admin_edited = 1,
+                admin_edit_timestamp = ?,
+                admin_edit_notes = ?
+            WHERE transaction_id = ?
+            """,
+            (
+                selected_mill["id"] if selected_mill else tx["rice_mill_id"],
+                mill_snapshot,
+                paddy_type,
+                number_of_bags,
+                vehicle_number,
+                vehicle_weight_kg,
+                driver_mobile,
+                now_iso,
+                edit_notes,
+                tx_id,
+            ),
+            commit=True,
+        )
+
+        # Notify the farmer
+        now_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        change_summary = "; ".join(changes) if changes else "Lot details re-verified by office"
+        notif_msg = (
+            f"Sri Srinivasa Canvasing administration adjusted application specifications for transaction {tx_id} on {now_time}. "
+            f"Adjustments: {change_summary}. Office Note: {edit_notes}"
+        )
+        db.create_notification(
+            farmer_id=tx["farmer_id"],
+            transaction_id=tx_id,
+            title=f"🌾 Paddy Lot Application Updated ({tx_id})",
+            message=notif_msg,
+        )
+
+        flash(f"Transaction {tx_id} application successfully updated and notification sent to farmer's dashboard.", "success")
+        return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+    return render_template("admin_transaction_edit.html", tx=tx, mills=mills)
+
+
 # ---------------- RECEIPT GENERATION & PRINTING ----------------
 
 @app.route("/receipt/<tx_id>")
@@ -1021,6 +1417,31 @@ def server_error(e):
 # ---------------- CLI AND STARTUP ----------------
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in ("--change-admin", "--reset-admin"):
+        if len(sys.argv) >= 4:
+            new_u = sys.argv[2]
+            new_p = sys.argv[3]
+            h = auth.hash_password(new_p)
+            existing_admin = db.query_db("SELECT id FROM admins ORDER BY id ASC LIMIT 1", one=True)
+            if existing_admin:
+                db.query_db(
+                    "UPDATE admins SET username = ?, password_hash = ? WHERE id = ?",
+                    (new_u, h, existing_admin["id"]),
+                    commit=True,
+                )
+                print(f"Administrator credentials updated successfully! Username: '{new_u}'")
+            else:
+                now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                db.query_db(
+                    "INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)",
+                    (new_u, h, now_iso),
+                    commit=True,
+                )
+                print(f"Admin '{new_u}' created successfully.")
+        else:
+            print("Usage: python app.py --change-admin <new_username> <new_password>")
+        sys.exit(0)
+
     if len(sys.argv) > 1 and sys.argv[1] == "--create-admin":
         if len(sys.argv) >= 4:
             new_u = sys.argv[2]

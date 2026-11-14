@@ -144,7 +144,19 @@ python app.py --create-admin admin Admin@123
 ```
 *Default Administrator Credentials:*
 * **Username:** `admin`
-* **Password:** `Admin@123`
+* **Password:** `Admin@123` (Can be changed at `/admin/change-credentials` or via `python change_admin.py`)
+
+### Administrative Editing & Farmer Notifications
+Administrators have full operational authority to rectify data entry mistakes and keep transactions accurate:
+1. **Farmer Registration Corrections:** Admins can visit **Farmers Directory** (`/admin/farmers`) and click **✏️ Edit Profile** to fix spelling mistakes, change phone numbers, update village names, or correct Aadhaar entries.
+2. **Paddy Application Modifications:** Admins can view any transaction (`/admin/transactions/<id>`) and click **✏️ Edit Application** to adjust destination rice mills, paddy varieties, bag counts, vehicle numbers, weighbridge weights, or driver contacts.
+3. **Automatic Farmer Notifications:** Whenever an administrator updates a farmer's profile or paddy application, an official notice is automatically created and displayed prominently on the farmer's **Dashboard** (`/farmer/dashboard`) with the timestamp, exact changes made, and the administrator's explanatory notes. Farmers can review changes and dismiss notifications once acknowledged.
+
+### Changing Admin Username & Password
+You can change the administrator credentials at any time using either:
+1. **Web Portal:** Log into the Admin Dashboard and click **🔐 Change Credentials** (or navigate to `/admin/change-credentials`). Enter your current password, new username, and new password.
+2. **Interactive CLI Utility:** Run `python change_admin.py` in your terminal and follow the prompts.
+3. **Command Line:** Run `python app.py --change-admin <new_username> <new_password>`.
 
 ### Step 6: Start the Development Server
 ```bash

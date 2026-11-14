@@ -199,8 +199,30 @@ def migrate_and_init_db():
                 cur.execute("ALTER TABLE transactions ADD COLUMN payment_timestamp TEXT")
             if "payment_notes" not in existing_tx_cols:
                 cur.execute("ALTER TABLE transactions ADD COLUMN payment_notes TEXT")
+            if "is_admin_edited" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN is_admin_edited INTEGER DEFAULT 0")
+            if "admin_edit_timestamp" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN admin_edit_timestamp TEXT")
+            if "admin_edit_notes" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN admin_edit_notes TEXT")
+
+            # 5. NOTIFICATIONS TABLE (For Farmer Dashboard Alerts & Admin Edits)
+            cur.execute("""
+            CREATE TABLE IF NOT EXISTS notifications(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                farmer_id INTEGER NOT NULL,
+                transaction_id TEXT,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                is_read INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE CASCADE
+            )
+            """)
 
             # Indexes for performance and quick searching
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_notif_farmer ON notifications(farmer_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_notif_unread ON notifications(farmer_id, is_read)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tx_farmer ON transactions(farmer_id)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tx_status ON transactions(status)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tx_id ON transactions(transaction_id)")
@@ -311,3 +333,22 @@ def migrate_and_init_db():
     finally:
         cur.close()
         conn.close()
+
+
+def create_notification(farmer_id, title, message, transaction_id=None):
+    """
+    Creates a notification message for a farmer, visible on the Farmer Dashboard.
+    """
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if is_postgres():
+        return query_db(
+            "INSERT INTO notifications (farmer_id, transaction_id, title, message, is_read, created_at) VALUES (%s, %s, %s, %s, FALSE, %s)",
+            (farmer_id, transaction_id, title, message, now_iso),
+            commit=True,
+        )
+    else:
+        return query_db(
+            "INSERT INTO notifications (farmer_id, transaction_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+            (farmer_id, transaction_id, title, message, now_iso),
+            commit=True,
+        )
