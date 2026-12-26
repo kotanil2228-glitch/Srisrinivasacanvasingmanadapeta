@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+
+{% block title %}Transaction Ledger {{ tx['transaction_id'] }} - Admin{% endblock %}
+
+{% block content %}
+<div style="max-width: 920px; margin: 0 auto;">
+    <div class="content-card">
+        <div class="card-header-styled">
+            <div>
+                <h2 class="card-title">🛡️ Transaction Weighbridge, Billing &amp; Settlement</h2>
+                <div class="card-subtitle-meta">
+                    Transaction ID: <strong style="color: var(--primary-blue); font-family: monospace;">{{ tx['transaction_id'] }}</strong> &bull; Mandapeta, East Godavari
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <a href="{{ url_for('admin_transaction_edit', tx_id=tx['transaction_id']) }}" class="btn btn-primary btn-sm">
+                    ✏️ Edit Application
+                </a>
+                <a href="{{ url_for('admin_transactions') }}" class="btn btn-outline btn-sm">
+                    &larr; All Transactions
+                </a>
+                <a href="{{ url_for('view_receipt', tx_id=tx['transaction_id']) }}" class="btn btn-secondary btn-sm">
+                    🧾 Open Official Receipt
+                </a>
+            </div>
+        </div>
+
+        {% if tx['is_admin_edited'] %}
+        <div class="notice-callout-info">
+            <strong>📝 Administrative Update Audit:</strong> This record was updated by Sri Srinivasa Canvasing office on <strong>{{ tx['admin_edit_timestamp'] }}</strong>.<br>
+            <strong>Notes:</strong> {{ tx['admin_edit_notes'] or 'Standard weighbridge / billing update' }}
+        </div>
+        {% endif %}
+
+        <!-- Section 1: Weighbridge, Nikaram & Net Billing Ledger -->
+        <div class="section-panel" style="background: #FFFFFF; border: 2px solid var(--primary-blue);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
+                <div>
+                    <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted);">
+                        Excel Ledger &amp; Weighbridge Billing Controls
+                    </span>
+                    <h3 style="font-family: var(--font-serif); margin: 2px 0 0; color: var(--primary-blue); font-size: 1.25rem;">
+                        ⚖️ Kata, Nikaram, Rate, Kirai, Rusum &amp; Net Amount
+                    </h3>
+                </div>
+                <div style="text-align: right;">
+                    <div style="font-size: 0.8rem; color: var(--text-muted);">Calculated Net Payable</div>
+                    <div style="font-size: 1.45rem; font-weight: 800; color: var(--emerald-primary);">₹<span id="live-net-val">{{ '{:,.2f}'.format(tx['net_amount']) }}</span></div>
+                </div>
+            </div>
+
+            <form method="POST" action="{{ url_for('admin_transaction_ledger', tx_id=tx['transaction_id']) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px;">
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Waybill</label>
+                        <input type="text" name="waybill_no" class="form-control" value="{{ tx['waybill_no'] or 'X' }}" placeholder="X">
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Kata Weight (kg) *</label>
+                        <input type="number" step="0.01" min="0" id="l_kata" name="vehicle_weight_kg" class="form-control ledger-calc-input" value="{{ tx['kata'] }}" required>
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Short Qty (kg)</label>
+                        <input type="number" step="0.01" min="0" id="l_short" name="short_qty" class="form-control ledger-calc-input" value="{{ tx['short_qty'] }}">
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Alv Qty (kg)</label>
+                        <input type="number" step="0.01" min="0" id="l_alv" name="alv_qty" class="form-control ledger-calc-input" value="{{ tx['alv_qty'] }}">
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Kgs / Unit</label>
+                        <input type="number" step="0.01" min="1" id="l_kgs" name="kgs_per_bag" class="form-control ledger-calc-input" value="{{ tx['kgs_per_bag'] or 75 }}" required>
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Rate (₹)</label>
+                        <input type="number" step="0.01" min="0" id="l_rate" name="rate_per_bag" class="form-control ledger-calc-input" value="{{ tx['effective_rate'] }}">
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Kirai (₹ Deduction)</label>
+                        <input type="number" step="0.01" min="0" id="l_kirai" name="kirai" class="form-control ledger-calc-input" value="{{ tx['kirai'] }}">
+                    </div>
+
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Rusum (₹ Deduction)</label>
+                        <input type="number" step="0.01" min="0" id="l_rusum" name="rusum" class="form-control ledger-calc-input" value="{{ tx['rusum'] }}">
+                    </div>
+                </div>
+
+                <!-- Live Calculation Preview Strip -->
+                <div class="section-panel" style="padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 14px; font-size: 0.92rem;">
+                    <div><strong>Nikaram:</strong> <span id="live-nikaram-val" style="color: var(--primary-blue); font-weight: 700;">{{ '{:,.2f}'.format(tx['nikaram']) }}</span> <small style="color: var(--text-muted);">((Kata - Short - Alv) / Kgs)</small></div>
+                    <div><strong>Gross Amount:</strong> ₹<span id="live-amount-val" style="font-weight: 700;">{{ '{:,.2f}'.format(tx['computed_amount']) }}</span></div>
+                    <div><strong>Net (Amount - Kirai - Rusum):</strong> <strong style="color: var(--emerald-primary);">₹<span id="live-net-val-2">{{ '{:,.2f}'.format(tx['net_amount']) }}</span></strong></div>
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="font-weight: 700;">
+                    💾 Save Weighbridge &amp; Billing Values (Notify Farmer)
+                </button>
+            </form>
+        </div>
+
+        <!-- Section 2: Payment Settlement Control -->
+        <div class="{{ 'notice-callout-emerald' if tx['payment_status'] == 'COMPLETED' else 'notice-callout' }}" style="padding: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                <div>
+                    <span style="font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted);">
+                        Farmer Payment Settlement Status
+                    </span>
+                    <h3 style="font-family: var(--font-serif); margin: 2px 0 0; font-size: 1.32rem; color: {{ 'var(--emerald-primary)' if tx['payment_status'] == 'COMPLETED' else '#9A640E' }};">
+                        {% if tx['payment_status'] == 'COMPLETED' %}
+                            ✅ Payment Has Been Completed
+                        {% else %}
+                            ⏳ Payment Pending
+                        {% endif %}
+                    </h3>
+                </div>
+
+                <div>
+                    {% if tx['payment_status'] == 'COMPLETED' %}
+                        <span class="badge badge-approved" style="font-size: 0.86rem; padding: 6px 16px;">
+                            Farmer Status: PAID ✅
+                        </span>
+                    {% else %}
+                        <span class="badge badge-pending" style="font-size: 0.86rem; padding: 6px 16px;">
+                            Farmer Status: UNPAID / PENDING ⏳
+                        </span>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if tx['payment_status'] == 'COMPLETED' %}
+                <div style="background: #FFFFFF; border: 1px solid var(--emerald-border); border-radius: 8px; padding: 14px 18px; margin-bottom: 14px;">
+                    <p style="margin: 0; font-size: 0.94rem;">
+                        <strong>Payment Completion Timestamp:</strong> {{ tx['payment_timestamp'] }}
+                    </p>
+                    <p style="margin: 6px 0 0; font-size: 0.94rem;">
+                        <strong>Payment Reference / Settlement Details:</strong> {{ tx['payment_notes'] or 'Settled in full via Sri Srinivasa Canvasing' }}
+                    </p>
+                    <div style="margin-top: 8px; font-size: 0.82rem; color: var(--emerald-primary); font-weight: 600;">
+                        ✓ Visible to <strong>{{ tx['farmer_name'] }}</strong> on their dashboard, transaction list, details view, and receipt.
+                    </div>
+                </div>
+
+                <form method="POST" action="{{ url_for('admin_transaction_payment', tx_id=tx['transaction_id']) }}" onsubmit="return confirm('Reset payment status back to PENDING?');" style="display: inline-block;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="payment_status" value="PENDING">
+                    <button type="submit" class="btn btn-outline btn-sm">
+                        ↩️ Revert Payment Status to Pending
+                    </button>
+                </form>
+            {% else %}
+                <p style="font-size: 0.92rem; margin-bottom: 14px;">
+                    Once settlement has been completed with the farmer, mark it as completed here. <strong>The farmer will immediately see "Payment Completed ✅" on their dashboard and official receipt.</strong>
+                </p>
+
+                <form method="POST" action="{{ url_for('admin_transaction_payment', tx_id=tx['transaction_id']) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="payment_status" value="COMPLETED">
+
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label class="form-label" for="payment_notes">
+                            Payment Settlement Notes / UTR / Reference No. (Optional)
+                        </label>
+                        <input type="text" id="payment_notes" name="payment_notes" class="form-control" placeholder="e.g. RTGS UTR #9823471029 / Cash Voucher #104">
+                    </div>
+
+                    <button type="submit" class="btn btn-emerald" style="padding: 10px 22px;" onclick="return confirm('Confirm that payment has been completed for transaction {{ tx['transaction_id'] }}?');">
+                        💰 Payment Has Been Completed (Notify Farmer)
+                    </button>
+                </form>
+            {% endif %}
+        </div>
+
+        <!-- Specifications Breakdown -->
+        <div class="form-grid-2" style="margin-bottom: 20px;">
+            <div class="section-panel" style="margin-bottom: 0;">
+                <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+                    👨‍🌾 Farmer Identification
+                </h4>
+                <p><strong>Farmer Name:</strong> {{ tx['farmer_name'] }}</p>
+                <p style="margin-top: 8px;"><strong>Mobile Number:</strong> {{ tx['farmer_mobile'] }}</p>
+                <p style="margin-top: 8px;"><strong>Village:</strong> {{ tx['farmer_village'] }}</p>
+                <p style="margin-top: 8px;"><strong>Aadhaar Number:</strong> <code>{{ mask_aadhaar(tx['farmer_aadhaar']) }}</code></p>
+            </div>
+
+            <div class="section-panel" style="margin-bottom: 0;">
+                <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+                    🌾 Destination Rice Mill
+                </h4>
+                <p><strong>Assigned Mill:</strong><br>
+                    <span style="font-size: 1.05rem; font-weight: 700; color: var(--primary-blue);">
+                        {{ tx['rice_mill_name_snapshot'] or tx['current_mill_name'] or 'Not recorded' }}
+                    </span>
+                    {% if tx['mill_location'] %}<br><small style="color: var(--text-muted);">{{ tx['mill_location'] }}</small>{% endif %}
+                </p>
+
+                {% if not tx['rice_mill_id'] and not tx['rice_mill_name_snapshot'] %}
+                    <div class="notice-callout" style="margin-top: 14px; margin-bottom: 0;">
+                        <span style="font-size: 0.8rem; font-weight: 600;">Historical Record - Assign Rice Mill:</span>
+                        <form method="POST" action="{{ url_for('admin_assign_mill', tx_id=tx['transaction_id']) }}" style="margin-top: 8px; display: flex; gap: 8px;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <select name="rice_mill_id" class="form-select" style="font-size: 0.85rem;" required>
+                                <option value="">Select Mill...</option>
+                                {% for m in mills %}
+                                    <option value="{{ m['id'] }}">{{ m['mill_name'] }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit" class="btn btn-primary btn-sm">Assign</button>
+                        </form>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="form-grid-2" style="margin-bottom: 24px;">
+            <div class="section-panel" style="margin-bottom: 0;">
+                <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+                    🌾 Paddy Lot Specifics
+                </h4>
+                <p><strong>Paddy Variety:</strong> {{ tx['paddy_type'] }}</p>
+                <p style="margin-top: 8px;"><strong>Total Bags:</strong> <strong>{{ tx['number_of_bags'] }} bags</strong></p>
+                <p style="margin-top: 8px;"><strong>Waybill:</strong> {{ tx['waybill_no'] }}</p>
+                <p style="margin-top: 8px;"><strong>Booking Timestamp:</strong> {{ tx['transaction_timestamp'] }}</p>
+            </div>
+
+            <div class="section-panel" style="margin-bottom: 0;">
+                <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+                    🚛 Vehicle &amp; Logistics
+                </h4>
+                <p><strong>Lorry / Vehicle No.:</strong> <code style="font-size: 1.05rem; font-weight: 700;">{{ tx['vehicle_number'] }}</code></p>
+                <p style="margin-top: 8px;"><strong>Kata Weight:</strong> {{ '{:,.1f}'.format(tx['kata']) }} kg</p>
+                <p style="margin-top: 8px;"><strong>Driver Mobile:</strong> {{ tx['driver_mobile'] }}</p>
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 16px;">
+            <a href="{{ url_for('admin_transactions') }}" class="btn btn-outline">
+                &larr; Back to Transactions
+            </a>
+            <a href="{{ url_for('view_receipt', tx_id=tx['transaction_id']) }}" class="btn btn-primary">
+                🧾 View Official Receipt &rarr;
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const inputs = document.querySelectorAll(".ledger-calc-input");
+    const bags = {{ tx['number_of_bags'] or 0 }};
+
+    function fmt(v) {
+        return Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function updatePreview() {
+        const kata = Math.max(0, parseFloat(document.getElementById("l_kata").value) || 0);
+        const shortQ = Math.max(0, parseFloat(document.getElementById("l_short").value) || 0);
+        const alvQ = Math.max(0, parseFloat(document.getElementById("l_alv").value) || 0);
+        let kgs = parseFloat(document.getElementById("l_kgs").value) || 75;
+        if (kgs <= 0) kgs = 75;
+        const rate = Math.max(0, parseFloat(document.getElementById("l_rate").value) || 0);
+        const kirai = Math.max(0, parseFloat(document.getElementById("l_kirai").value) || 0);
+        const rusum = Math.max(0, parseFloat(document.getElementById("l_rusum").value) || 0);
+
+        let exactNikaram = bags;
+        let amt = 0;
+        if (kata > 0) {
+            const netKata = Math.max(0, kata - shortQ - alvQ);
+            exactNikaram = netKata / kgs;
+            amt = rate > 0 ? Math.round(exactNikaram * rate) : 0;
+        } else {
+            amt = rate > 0 ? Math.round(exactNikaram * rate * 100) / 100 : 0;
+        }
+        const net = Math.round((amt - kirai - rusum) * 100) / 100;
+
+        document.getElementById("live-nikaram-val").textContent = fmt(Math.round(exactNikaram * 100) / 100);
+        document.getElementById("live-amount-val").textContent = fmt(amt);
+        document.getElementById("live-net-val").textContent = fmt(net);
+        document.getElementById("live-net-val-2").textContent = fmt(net);
+    }
+
+    inputs.forEach(el => el.addEventListener("input", updatePreview));
+});
+</script>
+{% endblock %}

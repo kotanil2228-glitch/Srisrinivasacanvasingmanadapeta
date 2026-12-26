@@ -1,0 +1,557 @@
+{% extends "base.html" %}
+
+{% block title %}Transactions Print Sheet ({{ period_label }}) - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div class="statement-page-wrapper">
+    <!-- Screen Toolbar & Date-Range Filter Controls (Hidden during print) -->
+    <div class="no-print content-card" style="margin-bottom: 22px; padding: 22px 26px;">
+        <div class="card-header-styled" style="margin-bottom: 16px; padding-bottom: 14px;">
+            <div>
+                <h2 class="card-title">📊 Print Transactions Sheet (Excel Format)</h2>
+                <div style="color: var(--text-muted); font-size: 0.92rem; margin-top: 4px;">
+                    Edit Waybill, Kata, Short Qty, Alv Qty, Kgs, Rate, Kirai, or Rusum directly below. <strong>Nikaram, Amount, Net, Total, and Balance</strong> calculate automatically.
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <a href="{{ url_for('admin_transactions', from_date=from_date, to_date=to_date, payment_status=payment_filter, mill_id=mill_filter, search=search_q) }}" class="btn btn-outline btn-sm">
+                    &larr; Transactions Ledger
+                </a>
+                <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline btn-sm">
+                    &larr; Dashboard
+                </a>
+                <button type="button" class="btn btn-primary btn-print" style="box-shadow: 0 4px 14px rgba(212, 175, 55, 0.4);">
+                    🖨️ Print Sheet / Save as PDF
+                </button>
+            </div>
+        </div>
+
+        <!-- Quick Date Presets -->
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;">
+            <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary-blue);">Quick Date Range:</span>
+            <a href="{{ url_for('admin_transaction_statement', from_date=today_str, to_date=today_str, payment_status=payment_filter, mill_id=mill_filter, farmer_id=farmer_filter, sort=sort_order) }}" class="btn btn-outline btn-sm" style="padding: 4px 10px; font-size: 0.82rem;">
+                📅 Today ({{ today_str }})
+            </a>
+            <a href="{{ url_for('admin_transaction_statement', from_date=week_start_str, to_date=today_str, payment_status=payment_filter, mill_id=mill_filter, farmer_id=farmer_filter, sort=sort_order) }}" class="btn btn-outline btn-sm" style="padding: 4px 10px; font-size: 0.82rem;">
+                📆 Last 7 Days
+            </a>
+            <a href="{{ url_for('admin_transaction_statement', from_date=month_start_str, to_date=today_str, payment_status=payment_filter, mill_id=mill_filter, farmer_id=farmer_filter, sort=sort_order) }}" class="btn btn-outline btn-sm" style="padding: 4px 10px; font-size: 0.82rem;">
+                🗓️ This Month
+            </a>
+            <a href="{{ url_for('admin_transaction_statement', sort=sort_order) }}" class="btn btn-outline btn-sm" style="padding: 4px 10px; font-size: 0.82rem;">
+                📚 All Dates
+            </a>
+        </div>
+
+        <!-- Filter Form -->
+        <form method="GET" action="{{ url_for('admin_transaction_statement') }}" class="filter-panel" style="margin-bottom: 14px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px;">
+                <div>
+                    <label class="form-label" for="from_date" style="font-size: 0.8rem;">From Date</label>
+                    <input type="date" id="from_date" name="from_date" class="form-control" value="{{ from_date or '' }}">
+                </div>
+
+                <div>
+                    <label class="form-label" for="to_date" style="font-size: 0.8rem;">To Date</label>
+                    <input type="date" id="to_date" name="to_date" class="form-control" value="{{ to_date or '' }}">
+                </div>
+
+                <div>
+                    <label class="form-label" for="payment_status" style="font-size: 0.8rem;">Payment Status</label>
+                    <select id="payment_status" name="payment_status" class="form-select">
+                        <option value="ALL" {% if payment_filter == 'ALL' %}selected{% endif %}>All Payments</option>
+                        <option value="COMPLETED" {% if payment_filter == 'COMPLETED' %}selected{% endif %}>Paid (Completed)</option>
+                        <option value="PENDING" {% if payment_filter == 'PENDING' %}selected{% endif %}>Unpaid (Pending)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="form-label" for="mill_id" style="font-size: 0.8rem;">Rice Mill</label>
+                    <select id="mill_id" name="mill_id" class="form-select">
+                        <option value="">All Rice Mills</option>
+                        {% for m in mills %}
+                            <option value="{{ m['id'] }}" {% if mill_filter|string == m['id']|string %}selected{% endif %}>
+                                {{ m['mill_name'] }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="form-label" for="farmer_id" style="font-size: 0.8rem;">Farmer</label>
+                    <select id="farmer_id" name="farmer_id" class="form-select">
+                        <option value="">All Farmers</option>
+                        {% for f in farmers %}
+                            <option value="{{ f['id'] }}" {% if farmer_filter|string == f['id']|string %}selected{% endif %}>
+                                {{ f['name'] }} ({{ f['village'] }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="form-label" for="sort" style="font-size: 0.8rem;">Sort Order</label>
+                    <select id="sort" name="sort" class="form-select">
+                        <option value="ASC" {% if sort_order == 'ASC' %}selected{% endif %}>Oldest First</option>
+                        <option value="DESC" {% if sort_order == 'DESC' %}selected{% endif %}>Newest First</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="form-label" for="search" style="font-size: 0.8rem;">Keyword</label>
+                    <input type="text" id="search" name="search" class="form-control" placeholder="ID, Lorry, Farmer..." value="{{ search_q or '' }}">
+                </div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; flex-wrap: wrap;">
+                <a href="{{ url_for('admin_transaction_statement') }}" class="btn btn-outline btn-sm">
+                    Reset Filters
+                </a>
+                <button type="submit" class="btn btn-secondary btn-sm">
+                    🔄 Apply Filter
+                </button>
+                <button type="button" class="btn btn-primary btn-sm btn-print">
+                    🖨️ Print Sheet
+                </button>
+            </div>
+        </form>
+
+        <!-- Quick Rate Entry & Save Controls -->
+        {% if transactions %}
+            <div class="notice-callout" style="margin-top: 14px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <label for="bulk_rate_input" style="font-size: 0.86rem; font-weight: 700;">
+                        💰 Quick Rate / 75kg (₹):
+                    </label>
+                    <input type="number" id="bulk_rate_input" step="0.01" min="0" class="form-control" style="width: 130px; padding: 6px 10px; font-size: 0.9rem;" placeholder="e.g. 1907">
+                    <button type="button" id="btn_apply_unrated" class="btn btn-outline btn-sm">
+                        Apply to Blank Rows
+                    </button>
+                    <button type="button" id="btn_apply_all" class="btn btn-outline btn-sm">
+                        Apply to All Rows
+                    </button>
+                </div>
+
+                <div>
+                    <button type="submit" form="statement-rates-form" class="btn btn-emerald btn-sm" style="font-weight: 700; padding: 8px 16px;">
+                        💾 Save All Sheet Values
+                    </button>
+                </div>
+            </div>
+        {% endif %}
+
+        <!-- Add RTGS / Credit Payment Entry Form -->
+        <div class="notice-callout-emerald" style="margin-top: 14px; margin-bottom: 0;">
+            <form method="POST" action="{{ url_for('admin_add_payment') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="filter_from_date" value="{{ from_date or '' }}">
+                <input type="hidden" name="filter_to_date" value="{{ to_date or '' }}">
+                <input type="hidden" name="filter_status" value="{{ status_filter or 'ALL' }}">
+                <input type="hidden" name="filter_payment_status" value="{{ payment_filter or 'ALL' }}">
+                <input type="hidden" name="filter_mill_id" value="{{ mill_filter or '' }}">
+                <input type="hidden" name="filter_farmer_id" value="{{ farmer_filter or '' }}">
+                <input type="hidden" name="filter_sort" value="{{ sort_order or 'ASC' }}">
+                <input type="hidden" name="filter_search" value="{{ search_q or '' }}">
+
+                <div style="font-size: 0.86rem; font-weight: 700; color: #166534; margin-bottom: 10px;">
+                    ➕ Record RTGS / Payment Credit Entry (Shown in Credit / Debit / Balance Ledger Below)
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;">
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Payment Date *</label>
+                        <input type="date" name="payment_date" class="form-control" value="{{ today_str }}" required>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Description *</label>
+                        <input type="text" name="description" class="form-control" value="RTGS" placeholder="e.g. RTGS / NEFT / Cash" required>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Credit Amount (₹) *</label>
+                        <input type="number" step="0.01" min="1" name="credit_amount" class="form-control" placeholder="e.g. 1000000" required>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Farmer (Optional)</label>
+                        <select name="farmer_id" class="form-select">
+                            <option value="">All / General</option>
+                            {% for f in farmers %}
+                                <option value="{{ f['id'] }}" {% if farmer_filter|string == f['id']|string %}selected{% endif %}>
+                                    {{ f['name'] }} ({{ f['village'] }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.78rem;">Rice Mill (Optional)</label>
+                        <select name="rice_mill_id" class="form-select">
+                            <option value="">All / General</option>
+                            {% for m in mills %}
+                                <option value="{{ m['id'] }}" {% if mill_filter|string == m['id']|string %}selected{% endif %}>
+                                    {{ m['mill_name'] }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-success btn-sm" style="width: 100%; padding: 8px;">
+                            + Add Credit Entry
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Clean Excel-Style Printable Sheet -->
+    <form id="statement-rates-form" method="POST" action="{{ url_for('admin_save_statement_rates') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="filter_from_date" value="{{ from_date or '' }}">
+        <input type="hidden" name="filter_to_date" value="{{ to_date or '' }}">
+        <input type="hidden" name="filter_status" value="{{ status_filter or 'ALL' }}">
+        <input type="hidden" name="filter_payment_status" value="{{ payment_filter or 'ALL' }}">
+        <input type="hidden" name="filter_mill_id" value="{{ mill_filter or '' }}">
+        <input type="hidden" name="filter_farmer_id" value="{{ farmer_filter or '' }}">
+        <input type="hidden" name="filter_sort" value="{{ sort_order or 'ASC' }}">
+        <input type="hidden" name="filter_search" value="{{ search_q or '' }}">
+
+        <div class="content-card statement-document excel-sheet-document">
+            <!-- Lord Balaji Image ONLY in the Middle of the Print -->
+            <div class="statement-watermark">
+                <img src="{{ url_for('static', filename='balaji.jpg') }}" alt="Lord Venkateswara">
+            </div>
+
+            <div class="statement-content-layer">
+                <!-- Minimal Header: ONLY Canvasing Name & Transaction From Date to Date -->
+                <div class="excel-sheet-header">
+                    <h1 class="excel-business-name">
+                        {{ business_name }}{% if selected_mill_name %} — {{ selected_mill_name }}{% elif selected_farmer_name %} — {{ selected_farmer_name }}{% endif %}
+                    </h1>
+                    <div class="excel-date-range">
+                        {% if from_date and to_date %}
+                            {% if from_date == to_date %}
+                                Transaction Date: {{ from_date }}
+                            {% else %}
+                                Transaction From Date: {{ from_date }} to {{ to_date }}
+                            {% endif %}
+                        {% elif from_date %}
+                            Transaction From Date: {{ from_date }} onwards
+                        {% elif to_date %}
+                            Transaction Up To Date: {{ to_date }}
+                        {% else %}
+                            Transaction Date: All Dates
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- 16-Column Excel-Style Ledger Table matching Screenshot -->
+                {% if transactions %}
+                    <div class="table-responsive excel-table-wrap">
+                        <table class="excel-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-center">S.No</th>
+                                    <th>Date</th>
+                                    <th>Lorry</th>
+                                    <th class="col-center">Waybill</th>
+                                    <th>Variety</th>
+                                    <th class="col-right">Bags</th>
+                                    <th class="col-right">Kata</th>
+                                    <th class="col-right">Short Qty</th>
+                                    <th class="col-right">Alv Qty</th>
+                                    <th class="col-right">Kgs</th>
+                                    <th class="col-right">Nikaram</th>
+                                    <th class="col-right">Rate</th>
+                                    <th class="col-right">Amount</th>
+                                    <th class="col-right">Kirai</th>
+                                    <th class="col-right">Rusum</th>
+                                    <th class="col-right">Net</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for tx in transactions %}
+                                    {% set tx_id = tx['transaction_id'] %}
+                                    {% set bags_val = tx['number_of_bags'] or 0 %}
+                                    {% set waybill_val = tx['waybill_no'] or 'X' %}
+                                    {% set kata_val = tx['kata'] or 0 %}
+                                    {% set short_val = tx['short_qty'] or 0 %}
+                                    {% set alv_val = tx['alv_qty'] or 0 %}
+                                    {% set kgs_val = tx['kgs_per_bag'] or 75 %}
+                                    {% set nikaram_val = tx['nikaram'] or 0 %}
+                                    {% set rate_val = tx['effective_rate'] or 0 %}
+                                    {% set amt_val = tx['computed_amount'] or 0 %}
+                                    {% set kirai_val = tx['kirai'] or 0 %}
+                                    {% set rusum_val = tx['rusum'] or 0 %}
+                                    {% set net_val = tx['net_amount'] or 0 %}
+                                    <tr class="excel-tx-row" data-bags="{{ bags_val }}">
+                                        <td class="col-center">{{ loop.index }}</td>
+                                        <td class="nowrap">{{ tx['transaction_timestamp'][:10] }}</td>
+                                        <td class="nowrap">{{ tx['vehicle_number'] }}</td>
+                                        <td class="col-center">
+                                            <input type="text" name="waybill_{{ tx_id }}" value="{{ waybill_val }}" class="excel-cell-input excel-input-sm screen-only" style="text-align: center;">
+                                            <span class="print-only print-waybill">{{ waybill_val }}</span>
+                                        </td>
+                                        <td>{{ tx['paddy_type'] }}</td>
+                                        <td class="col-right">{{ '{:,}'.format(bags_val) }}</td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="0" name="kata_{{ tx_id }}" value="{{ '%.0f'|format(kata_val) if kata_val == kata_val|int else '%.2f'|format(kata_val) }}" class="excel-cell-input excel-kata-input screen-only">
+                                            <span class="print-only print-kata">{{ '{:,.0f}'.format(kata_val) if kata_val == kata_val|int else '{:,.2f}'.format(kata_val) }}</span>
+                                        </td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="0" name="short_{{ tx_id }}" value="{{ '%.0f'|format(short_val) if short_val == short_val|int else '%.2f'|format(short_val) }}" class="excel-cell-input excel-short-input screen-only" style="width: 54px;">
+                                            <span class="print-only print-short">{{ '{:,.0f}'.format(short_val) if short_val == short_val|int else '{:,.2f}'.format(short_val) }}</span>
+                                        </td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="0" name="alv_{{ tx_id }}" value="{{ '%.0f'|format(alv_val) if alv_val == alv_val|int else '%.2f'|format(alv_val) }}" class="excel-cell-input excel-alv-input screen-only" style="width: 58px;">
+                                            <span class="print-only print-alv">{{ '{:,.0f}'.format(alv_val) if alv_val == alv_val|int else '{:,.2f}'.format(alv_val) }}</span>
+                                        </td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="1" name="kgs_{{ tx_id }}" value="{{ '%.0f'|format(kgs_val) if kgs_val == kgs_val|int else '%.2f'|format(kgs_val) }}" class="excel-cell-input excel-kgs-input screen-only" style="width: 48px;">
+                                            <span class="print-only print-kgs">{{ '{:,.0f}'.format(kgs_val) if kgs_val == kgs_val|int else '{:,.2f}'.format(kgs_val) }}</span>
+                                        </td>
+                                        <td class="col-right nowrap">
+                                            <span class="row-nikaram-display">{{ '{:,.2f}'.format(nikaram_val) }}</span>
+                                        </td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="0" name="rate_{{ tx_id }}" value="{{ '%.2f'|format(rate_val) if rate_val > 0 else '' }}" placeholder="0" class="excel-cell-input excel-rate-input screen-only">
+                                            <span class="print-only print-rate-display">{{ '{:,.2f}'.format(rate_val) if rate_val % 1 != 0 else '{:,.0f}'.format(rate_val) }}</span>
+                                        </td>
+                                        <td class="col-right nowrap" style="font-weight: 600;">
+                                            <span class="row-amount-display">{{ '{:,.2f}'.format(amt_val) if amt_val % 1 != 0 else '{:,.0f}'.format(amt_val) }}</span>
+                                        </td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="0" name="kirai_{{ tx_id }}" value="{{ '%.0f'|format(kirai_val) if kirai_val == kirai_val|int else '%.2f'|format(kirai_val) }}" class="excel-cell-input excel-kirai-input screen-only" style="width: 66px;">
+                                            <span class="print-only print-kirai">{{ '{:,.0f}'.format(kirai_val) if kirai_val == kirai_val|int else '{:,.2f}'.format(kirai_val) }}</span>
+                                        </td>
+                                        <td class="col-right">
+                                            <input type="number" step="0.01" min="0" name="rusum_{{ tx_id }}" value="{{ '%.0f'|format(rusum_val) if rusum_val == rusum_val|int else '%.2f'|format(rusum_val) }}" class="excel-cell-input excel-rusum-input screen-only" style="width: 56px;">
+                                            <span class="print-only print-rusum">{{ '{:,.0f}'.format(rusum_val) if rusum_val == rusum_val|int else '{:,.2f}'.format(rusum_val) }}</span>
+                                        </td>
+                                        <td class="col-right nowrap" style="font-weight: 700;">
+                                            <span class="row-net-display">{{ '{:,.2f}'.format(net_val) if net_val % 1 != 0 else '{:,.0f}'.format(net_val) }}</span>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                            <tfoot>
+                                <tr class="excel-totals-row">
+                                    <td colspan="5" class="col-right">Total : ({{ total_count }} Transactions)</td>
+                                    <td class="col-right">{{ '{:,}'.format(total_bags) }}</td>
+                                    <td class="col-right"><span id="total-kata-display">{{ '{:,.0f}'.format(total_weight_kg) }}</span></td>
+                                    <td colspan="3"></td>
+                                    <td class="col-right"><span id="total-nikaram-display">{{ '{:,.2f}'.format(total_nikaram) }}</span></td>
+                                    <td></td>
+                                    <td class="col-right nowrap"><span id="grand-total-amount">{{ '{:,.2f}'.format(grand_total_amount) if grand_total_amount % 1 != 0 else '{:,.0f}'.format(grand_total_amount) }}</span></td>
+                                    <td class="col-right"><span id="total-kirai-display">{{ '{:,.0f}'.format(total_kirai) }}</span></td>
+                                    <td class="col-right"><span id="total-rusum-display">{{ '{:,.0f}'.format(total_rusum) }}</span></td>
+                                    <td class="col-right nowrap"><span id="total-net-display">{{ '{:,.2f}'.format(total_net_amount) if total_net_amount % 1 != 0 else '{:,.0f}'.format(total_net_amount) }}</span></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    <!-- Credit / Debit / Balance Payment Ledger Table (matching PDF bottom table) -->
+                    <div class="excel-ledger-wrap">
+                        <table class="excel-table excel-ledger-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Description</th>
+                                    <th class="col-right">Credit</th>
+                                    <th class="col-right">Debit</th>
+                                    <th class="no-print col-center" style="width: 60px;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td></td>
+                                    <td><strong>Paddy Amount</strong></td>
+                                    <td class="col-right"></td>
+                                    <td class="col-right" style="font-weight: 700;"><span id="ledger-debit-amount">{{ '{:,.2f}'.format(total_debit_amount) if total_debit_amount % 1 != 0 else '{:,.0f}'.format(total_debit_amount) }}</span></td>
+                                    <td class="no-print"></td>
+                                </tr>
+                                {% for p in payment_entries %}
+                                    <tr>
+                                        <td class="nowrap">{{ p['payment_date'] }}</td>
+                                        <td>{{ p['description'] }}{% if p['farmer_name'] and not farmer_filter %} ({{ p['farmer_name'] }}){% endif %}</td>
+                                        <td class="col-right">{{ '{:,.2f}'.format(p['credit_amount']) if p['credit_amount'] % 1 != 0 else '{:,.0f}'.format(p['credit_amount']) }}</td>
+                                        <td class="col-right"></td>
+                                        <td class="no-print col-center">
+                                            <button type="submit" form="delete-pay-{{ p['id'] }}" style="background: none; border: none; color: #DC2626; cursor: pointer; font-weight: 700;" title="Remove payment entry" onclick="return confirm('Delete this payment entry?');">✕</button>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                            <tfoot>
+                                <tr class="excel-totals-row">
+                                    <td></td>
+                                    <td>Total</td>
+                                    <td class="col-right"><span id="ledger-credit-total" data-credit="{{ total_credit_amount }}">{{ '{:,.2f}'.format(total_credit_amount) if total_credit_amount % 1 != 0 else '{:,.0f}'.format(total_credit_amount) }}</span></td>
+                                    <td class="col-right"><span id="ledger-debit-total">{{ '{:,.2f}'.format(total_debit_amount) if total_debit_amount % 1 != 0 else '{:,.0f}'.format(total_debit_amount) }}</span></td>
+                                    <td class="no-print"></td>
+                                </tr>
+                                <tr class="excel-totals-row">
+                                    <td></td>
+                                    <td><strong>Balance</strong></td>
+                                    <td class="col-right" style="font-size: 0.95rem;"><span id="ledger-balance-amount">{{ '{:,.2f}'.format(balance_amount) if balance_amount % 1 != 0 else '{:,.0f}'.format(balance_amount) }}</span></td>
+                                    <td></td>
+                                    <td class="no-print"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                {% else %}
+                    <div style="text-align: center; padding: 48px 20px; border: 1px solid #94A3B8; margin: 16px 0; background: transparent;">
+                        <strong>No transactions found for {{ period_label }}.</strong>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </form>
+
+    <!-- Hidden Delete Payment Forms (Outside main form to avoid nested forms) -->
+    {% for p in payment_entries %}
+        <form id="delete-pay-{{ p['id'] }}" method="POST" action="{{ url_for('admin_delete_payment', pay_id=p['id']) }}" class="no-print" style="display: none;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="filter_from_date" value="{{ from_date or '' }}">
+            <input type="hidden" name="filter_to_date" value="{{ to_date or '' }}">
+            <input type="hidden" name="filter_status" value="{{ status_filter or 'ALL' }}">
+            <input type="hidden" name="filter_payment_status" value="{{ payment_filter or 'ALL' }}">
+            <input type="hidden" name="filter_mill_id" value="{{ mill_filter or '' }}">
+            <input type="hidden" name="filter_farmer_id" value="{{ farmer_filter or '' }}">
+            <input type="hidden" name="filter_sort" value="{{ sort_order or 'ASC' }}">
+            <input type="hidden" name="filter_search" value="{{ search_q or '' }}">
+        </form>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const allInputs = document.querySelectorAll(".excel-cell-input");
+    const bulkInput = document.getElementById("bulk_rate_input");
+    const applyAllBtn = document.getElementById("btn_apply_all");
+    const applyUnratedBtn = document.getElementById("btn_apply_unrated");
+
+    function fmtNum(val, forceDecimals) {
+        const num = Number(val || 0);
+        const hasFrac = forceDecimals || Math.abs(num % 1) > 0.001;
+        return num.toLocaleString("en-US", {
+            minimumFractionDigits: hasFrac ? 2 : 0,
+            maximumFractionDigits: 2
+        });
+    }
+
+    function recalculateStatement() {
+        let totKata = 0, totNikaram = 0, totAmt = 0, totKirai = 0, totRusum = 0, totNet = 0;
+
+        document.querySelectorAll(".excel-tx-row").forEach(function (row) {
+            const bags = parseFloat(row.getAttribute("data-bags")) || 0;
+            const wbIn = row.querySelector("[name^='waybill_']");
+            const kataIn = row.querySelector(".excel-kata-input");
+            const shortIn = row.querySelector(".excel-short-input");
+            const alvIn = row.querySelector(".excel-alv-input");
+            const kgsIn = row.querySelector(".excel-kgs-input");
+            const rateIn = row.querySelector(".excel-rate-input");
+            const kiraiIn = row.querySelector(".excel-kirai-input");
+            const rusumIn = row.querySelector(".excel-rusum-input");
+
+            const kata = Math.max(0, parseFloat(kataIn ? kataIn.value : 0) || 0);
+            const shortQ = Math.max(0, parseFloat(shortIn ? shortIn.value : 0) || 0);
+            const alvQ = Math.max(0, parseFloat(alvIn ? alvIn.value : 0) || 0);
+            let kgs = parseFloat(kgsIn ? kgsIn.value : 75) || 75;
+            if (kgs <= 0) kgs = 75;
+            const rate = Math.max(0, parseFloat(rateIn ? rateIn.value : 0) || 0);
+            const kirai = Math.max(0, parseFloat(kiraiIn ? kiraiIn.value : 0) || 0);
+            const rusum = Math.max(0, parseFloat(rusumIn ? rusumIn.value : 0) || 0);
+
+            let exactNikaram = bags;
+            let amt = 0;
+            if (kata > 0) {
+                const netKata = Math.max(0, kata - shortQ - alvQ);
+                exactNikaram = netKata / kgs;
+                amt = rate > 0 ? Math.round(exactNikaram * rate) : 0;
+            } else {
+                amt = rate > 0 ? Math.round(exactNikaram * rate * 100) / 100 : 0;
+            }
+            const nikaramDisp = Math.round(exactNikaram * 100) / 100;
+            const netAmt = Math.round((amt - kirai - rusum) * 100) / 100;
+
+            // Update print spans
+            if (wbIn && row.querySelector(".print-waybill")) row.querySelector(".print-waybill").textContent = wbIn.value || "X";
+            if (row.querySelector(".print-kata")) row.querySelector(".print-kata").textContent = fmtNum(kata, false);
+            if (row.querySelector(".print-short")) row.querySelector(".print-short").textContent = fmtNum(shortQ, false);
+            if (row.querySelector(".print-alv")) row.querySelector(".print-alv").textContent = fmtNum(alvQ, false);
+            if (row.querySelector(".print-kgs")) row.querySelector(".print-kgs").textContent = fmtNum(kgs, false);
+            if (row.querySelector(".row-nikaram-display")) row.querySelector(".row-nikaram-display").textContent = fmtNum(nikaramDisp, true);
+            if (row.querySelector(".print-rate-display")) row.querySelector(".print-rate-display").textContent = fmtNum(rate, false);
+            if (row.querySelector(".row-amount-display")) row.querySelector(".row-amount-display").textContent = fmtNum(amt, false);
+            if (row.querySelector(".print-kirai")) row.querySelector(".print-kirai").textContent = fmtNum(kirai, false);
+            if (row.querySelector(".print-rusum")) row.querySelector(".print-rusum").textContent = fmtNum(rusum, false);
+            if (row.querySelector(".row-net-display")) row.querySelector(".row-net-display").textContent = fmtNum(netAmt, false);
+
+            totKata += kata;
+            totNikaram += nikaramDisp;
+            totAmt += amt;
+            totKirai += kirai;
+            totRusum += rusum;
+            totNet += netAmt;
+        });
+
+        const setEl = (id, val, dec) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = fmtNum(val, dec);
+        };
+        setEl("total-kata-display", totKata, false);
+        setEl("total-nikaram-display", Math.round(totNikaram * 100) / 100, true);
+        setEl("grand-total-amount", Math.round(totAmt * 100) / 100, false);
+        setEl("total-kirai-display", totKirai, false);
+        setEl("total-rusum-display", totRusum, false);
+        setEl("total-net-display", Math.round(totNet * 100) / 100, false);
+
+        setEl("ledger-debit-amount", Math.round(totNet * 100) / 100, false);
+        setEl("ledger-debit-total", Math.round(totNet * 100) / 100, false);
+
+        const creditEl = document.getElementById("ledger-credit-total");
+        const creditTot = creditEl ? (parseFloat(creditEl.getAttribute("data-credit")) || 0) : 0;
+        setEl("ledger-balance-amount", Math.round((totNet - creditTot) * 100) / 100, false);
+    }
+
+    allInputs.forEach(function (inp) {
+        inp.addEventListener("input", recalculateStatement);
+    });
+
+    const rateInputs = document.querySelectorAll(".excel-rate-input");
+    if (applyAllBtn && bulkInput) {
+        applyAllBtn.addEventListener("click", function () {
+            const val = parseFloat(bulkInput.value);
+            if (isNaN(val) || val < 0) {
+                alert("Please enter a valid Rate (₹).");
+                return;
+            }
+            rateInputs.forEach(function (input) {
+                input.value = val.toFixed(2);
+            });
+            recalculateStatement();
+        });
+    }
+
+    if (applyUnratedBtn && bulkInput) {
+        applyUnratedBtn.addEventListener("click", function () {
+            const val = parseFloat(bulkInput.value);
+            if (isNaN(val) || val < 0) {
+                alert("Please enter a valid Rate (₹).");
+                return;
+            }
+            rateInputs.forEach(function (input) {
+                const current = parseFloat(input.value);
+                if (!input.value || isNaN(current) || current <= 0) {
+                    input.value = val.toFixed(2);
+                }
+            });
+            recalculateStatement();
+        });
+    }
+});
+</script>
+{% endblock %}

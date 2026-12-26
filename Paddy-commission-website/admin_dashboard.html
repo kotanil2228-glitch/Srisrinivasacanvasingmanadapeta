@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}Administrator Dashboard - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div class="content-card">
+    <div class="card-header-styled">
+        <div>
+            <h2 class="card-title">🛡️ Administrator Management Console</h2>
+            <div class="card-subtitle-meta">
+                Sri Srinivasa Canvasing, Mandapeta &bull; Signed in as <strong>{{ session.get('username') }}</strong>
+            </div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="{{ url_for('manage_rice_mills') }}" class="btn btn-secondary btn-sm">
+                ⚙️ Manage Rice Mills
+            </a>
+            <a href="{{ url_for('admin_transactions') }}" class="btn btn-primary btn-sm">
+                📋 All Transactions
+            </a>
+            <a href="{{ url_for('admin_transaction_statement') }}" class="btn btn-emerald btn-sm">
+                🏦 Print Statement
+            </a>
+            <a href="{{ url_for('admin_change_credentials') }}" class="btn btn-outline btn-sm">
+                🔐 Security
+            </a>
+            <a href="{{ url_for('admin_logout') }}" class="btn btn-danger-outline btn-sm">
+                Logout
+            </a>
+        </div>
+    </div>
+
+    <!-- Summary Metrics Cards -->
+    <div class="stats-grid">
+        <a href="{{ url_for('admin_farmers') }}" class="stat-card" style="text-decoration: none;">
+            <div class="stat-label">Total Farmers</div>
+            <div class="stat-value">{{ total_farmers }}</div>
+            <div class="stat-foot">Edit &amp; manage directory &rarr;</div>
+        </a>
+
+        <a href="{{ url_for('manage_rice_mills') }}" class="stat-card stat-gold" style="text-decoration: none;">
+            <div class="stat-label">Rice Mills</div>
+            <div class="stat-value">{{ total_mills }}</div>
+            <div class="stat-foot" style="color: var(--gold-hover);">Active: <strong>{{ active_mills }}</strong> &rarr;</div>
+        </a>
+
+        <a href="{{ url_for('admin_transactions') }}" class="stat-card" style="text-decoration: none;">
+            <div class="stat-label">Total Transactions</div>
+            <div class="stat-value">{{ total_tx }}</div>
+            <div class="stat-foot" style="color: var(--text-muted);">{{ '{:,}'.format(total_bags) }} bags recorded &rarr;</div>
+        </a>
+
+        <a href="{{ url_for('admin_transaction_statement') }}" class="stat-card stat-gold" style="text-decoration: none;">
+            <div class="stat-label">Total Paddy Net (Debit)</div>
+            <div class="stat-value" style="color: var(--primary-blue); font-size: 1.6rem;">₹{{ '{:,.0f}'.format(total_net_amount) }}</div>
+            <div class="stat-foot">Open Excel statement &rarr;</div>
+        </a>
+
+        <a href="{{ url_for('admin_transaction_statement') }}" class="stat-card stat-approved" style="text-decoration: none;">
+            <div class="stat-label">RTGS / Credits Received</div>
+            <div class="stat-value" style="color: var(--emerald-primary); font-size: 1.6rem;">₹{{ '{:,.0f}'.format(total_credit_amount) }}</div>
+            <div class="stat-foot" style="color: var(--emerald-primary);">{{ paid_tx }} settled lots &rarr;</div>
+        </a>
+
+        <a href="{{ url_for('admin_transaction_statement') }}" class="stat-card stat-pending" style="text-decoration: none;">
+            <div class="stat-label">Net Balance Due</div>
+            <div class="stat-value" style="color: #B45309; font-size: 1.6rem;">₹{{ '{:,.0f}'.format(balance_amount) }}</div>
+            <div class="stat-foot" style="color: #B45309;">View Credit/Debit ledger &rarr;</div>
+        </a>
+    </div>
+
+    <!-- Administrative Quick Links -->
+    <div class="section-panel">
+        <h3 class="section-panel-title">⚙️ Administrative Control Options</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 12px;">
+            <a href="{{ url_for('manage_rice_mills') }}" class="btn btn-secondary btn-sm" style="justify-content: flex-start;">
+                1. 🏭 Manage Rice Mills ({{ active_mills }}/{{ total_mills }})
+            </a>
+            <a href="{{ url_for('admin_farmers') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start;">
+                2. 👨‍🌾 Manage &amp; Edit Farmers ({{ total_farmers }})
+            </a>
+            <a href="{{ url_for('admin_transactions') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start;">
+                3. 📋 All Paddy Transactions ({{ total_tx }})
+            </a>
+            <a href="{{ url_for('admin_transactions', payment_status='COMPLETED') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start; color: var(--emerald-primary); border-color: var(--emerald-border);">
+                4. 💰 Completed Payments ({{ paid_tx }})
+            </a>
+            <a href="{{ url_for('admin_transaction_statement') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start;">
+                5. 🏦 Print Date-wise Excel Statement
+            </a>
+            <a href="{{ url_for('admin_change_credentials') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start; color: var(--gold-hover); border-color: var(--gold-border);">
+                6. 🔐 Admin Security &amp; Credentials
+            </a>
+            <a href="{{ url_for('admin_logout') }}" class="btn btn-danger-outline btn-sm" style="justify-content: flex-start;">
+                7. 🚪 Administrator Logout
+            </a>
+        </div>
+    </div>
+
+    <!-- Recent Farmer Transactions -->
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <h3 style="font-family: var(--font-serif); color: var(--primary-blue); font-size: 1.3rem;">
+                🌾 Recent Farmer Transactions ({{ total_tx }})
+            </h3>
+            <a href="{{ url_for('admin_transactions') }}" style="font-size: 0.9rem; color: var(--gold-hover); font-weight: 700;">
+                View All Ledger Entries &rarr;
+            </a>
+        </div>
+
+        {% if recent_transactions %}
+            <div class="table-responsive">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Transaction ID</th>
+                            <th>Date</th>
+                            <th>Farmer</th>
+                            <th>Rice Mill</th>
+                            <th>Lorry &amp; Variety</th>
+                            <th>Bags / Kata</th>
+                            <th>Nikaram / Rate</th>
+                            <th>Net (₹)</th>
+                            <th>Payment</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in recent_transactions %}
+                            <tr>
+                                <td>
+                                    <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" style="font-weight: 700; color: var(--secondary-blue); font-family: monospace;">
+                                        {{ tx['transaction_id'] }}
+                                    </a>
+                                </td>
+                                <td style="white-space: nowrap;">{{ tx['transaction_timestamp'][:10] }}</td>
+                                <td>
+                                    <strong>{{ tx['farmer_name'] }}</strong><br>
+                                    <small style="color: var(--text-muted);">{{ tx['farmer_village'] }}</small>
+                                </td>
+                                <td>{{ tx['rice_mill_name_snapshot'] or tx['current_mill_name'] or 'Not assigned' }}</td>
+                                <td>
+                                    <code>{{ tx['vehicle_number'] }}</code><br>
+                                    <small>{{ tx['paddy_type'] }}</small>
+                                </td>
+                                <td>
+                                    <strong>{{ tx['number_of_bags'] }}</strong> bags<br>
+                                    <small style="color: var(--text-muted);">{{ '{:,.0f}'.format(tx['kata']) }} kg</small>
+                                </td>
+                                <td>
+                                    <strong>{{ '{:,.2f}'.format(tx['nikaram']) }}</strong><br>
+                                    <small style="color: var(--text-muted);">@ ₹{{ '{:,.0f}'.format(tx['effective_rate']) }}</small>
+                                </td>
+                                <td>
+                                    <strong style="color: var(--primary-blue);">₹{{ '{:,.0f}'.format(tx['net_amount']) }}</strong>
+                                </td>
+                                <td>
+                                    {% if tx['payment_status'] == 'COMPLETED' %}
+                                        <span class="badge badge-approved">Paid ✅</span>
+                                    {% else %}
+                                        <span class="badge badge-pending">Pending ⏳</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div style="display: flex; gap: 6px;">
+                                        <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-primary btn-sm">
+                                            Ledger &amp; Billing
+                                        </a>
+                                        <a href="{{ url_for('admin_transaction_edit', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
+                                            ✏️ Edit
+                                        </a>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="section-panel" style="text-align: center; padding: 34px; background: #FFFFFF; border-style: dashed;">
+                <p style="color: var(--text-muted); font-size: 1rem;">
+                    No farmer transactions recorded yet.
+                </p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

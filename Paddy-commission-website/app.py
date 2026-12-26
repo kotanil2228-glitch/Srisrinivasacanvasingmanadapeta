@@ -209,15 +209,41 @@ def logout():
 
 # ---------------- FARMER DASHBOARD ----------------
 
+def _enrich_tx_row(tx):
+    """Convert sqlite3.Row / dict into a dict enriched with computed ledger fields."""
+    row = dict(tx)
+    calc = auth.calculate_paddy_ledger(
+        kata_kg=row.get("vehicle_weight_kg") or 0,
+        bags=row.get("number_of_bags") or 0,
+        short_qty=row.get("short_qty") or 0,
+        alv_qty=row.get("alv_qty") or 0,
+        kgs_per_bag=row.get("kgs_per_bag") or 75,
+        rate=row.get("rate_per_bag") or 0,
+        kirai=row.get("kirai") or 0,
+        rusum=row.get("rusum") or 0,
+    )
+    row["waybill_no"] = row.get("waybill_no") or "X"
+    row["kata"] = calc["kata"]
+    row["short_qty"] = calc["short_qty"]
+    row["alv_qty"] = calc["alv_qty"]
+    row["kgs_per_bag"] = calc["kgs_per_bag"]
+    row["nikaram"] = calc["nikaram"]
+    row["effective_rate"] = calc["rate"]
+    row["computed_amount"] = calc["amount"]
+    row["kirai"] = calc["kirai"]
+    row["rusum"] = calc["rusum"]
+    row["net_amount"] = calc["net_amount"]
+    return row
+
+
 @app.route("/farmer/dashboard")
 @auth.farmer_required
 def farmer_dashboard():
     """
     Farmer Dashboard:
-    - Displays farmer info.
-    - Summary cards: Total, Pending, Approved, Rejected transactions.
-    - Quick navigation to Submit Transaction, History, Receipts, Profile.
-    - Recent transactions list with Status & Payment Status.
+    - Displays farmer info and direct transaction ledger (no approval gate).
+    - Summary cards: Total Transactions, Total Bags, Total Paddy Net (Debit), Credit Received & Balance.
+    - Quick navigation, administrative notifications, and RTGS / payment credits.
     """
     farmer_id = session.get("user_id")
     farmer = db.query_db("SELECT * FROM farmers WHERE id = ?", (farmer_id,), one=True)
@@ -225,23 +251,38 @@ def farmer_dashboard():
         session.clear()
         return redirect(url_for("login"))
 
-    total_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE farmer_id = ?", (farmer_id,), one=True)[0]
-    pending_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE farmer_id = ? AND status = 'PENDING'", (farmer_id,), one=True)[0]
-    approved_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE farmer_id = ? AND status = 'APPROVED'", (farmer_id,), one=True)[0]
-    rejected_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE farmer_id = ? AND status = 'REJECTED'", (farmer_id,), one=True)[0]
-    paid_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE farmer_id = ? AND payment_status = 'COMPLETED'", (farmer_id,), one=True)[0]
-
-    recent_transactions = db.query_db(
+    all_farmer_txs_raw = db.query_db(
         """
         SELECT t.*, r.mill_name AS current_mill_name
         FROM transactions t
         LEFT JOIN rice_mills r ON t.rice_mill_id = r.id
         WHERE t.farmer_id = ?
         ORDER BY t.id DESC
-        LIMIT 5
         """,
         (farmer_id,),
     )
+    all_farmer_txs = [_enrich_tx_row(tx) for tx in all_farmer_txs_raw]
+
+    total_tx = len(all_farmer_txs)
+    total_bags = sum(int(r.get("number_of_bags") or 0) for r in all_farmer_txs)
+    total_net_amount = round(sum(float(r.get("net_amount") or 0) for r in all_farmer_txs), 2)
+    paid_tx = sum(1 for r in all_farmer_txs if r.get("payment_status") == "COMPLETED")
+
+    # Fetch RTGS / credit payments for this farmer
+    farmer_payments = db.query_db(
+        """
+        SELECT fp.*, r.mill_name AS mill_name
+        FROM farmer_payments fp
+        LEFT JOIN rice_mills r ON fp.rice_mill_id = r.id
+        WHERE fp.farmer_id = ?
+        ORDER BY fp.payment_date ASC, fp.id ASC
+        """,
+        (farmer_id,),
+    )
+    total_credit_amount = round(sum(float(p["credit_amount"] or 0) for p in farmer_payments), 2)
+    balance_amount = round(total_net_amount - total_credit_amount, 2)
+
+    recent_transactions = all_farmer_txs[:10]
 
     notifications = db.query_db(
         """
@@ -263,9 +304,11 @@ def farmer_dashboard():
         "farmer_dashboard.html",
         farmer=farmer,
         total_tx=total_tx,
-        pending_tx=pending_tx,
-        approved_tx=approved_tx,
-        rejected_tx=rejected_tx,
+        total_bags=total_bags,
+        total_net_amount=total_net_amount,
+        total_credit_amount=total_credit_amount,
+        balance_amount=balance_amount,
+        farmer_payments=farmer_payments,
         paid_tx=paid_tx,
         recent_transactions=recent_transactions,
         notifications=notifications,
@@ -393,6 +436,7 @@ def new_transaction():
         mill_snapshot = mill_record["mill_name"]
         now_dt = datetime.datetime.now()
         timestamp_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        calc = auth.calculate_paddy_ledger(kata_kg=weight_val, bags=bags_int, kgs_per_bag=75)
 
         try:
             db.query_db(
@@ -400,9 +444,11 @@ def new_transaction():
                 INSERT INTO transactions (
                     transaction_id, farmer_id, rice_mill_id, rice_mill_name_snapshot,
                     paddy_type, number_of_bags, vehicle_number, vehicle_weight_kg,
-                    driver_mobile, transaction_timestamp, status, payment_status, created_at
+                    driver_mobile, transaction_timestamp, status, payment_status,
+                    waybill_no, short_qty, alv_qty, kgs_per_bag, nikaram,
+                    rate_per_bag, total_amount, kirai, rusum, net_amount, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'PENDING', ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECORDED', 'PENDING', 'X', 0, 0, 75, ?, 0, 0, 0, 0, 0, ?)
                 """,
                 (
                     transaction_id,
@@ -415,13 +461,18 @@ def new_transaction():
                     weight_val,
                     driver_mobile,
                     timestamp_str,
+                    calc["nikaram"],
                     timestamp_str,
                 ),
                 commit=True,
             )
 
+            verify_url = request.url_root.rstrip("/") + url_for("verify_transaction", tx_id=transaction_id)
+            qr_dir = os.path.join(app.root_path, "static", "qr")
+            auth.save_qr_file(verify_url, transaction_id, qr_dir)
+
             flash(
-                f"Paddy transaction {transaction_id} submitted successfully! Status: PENDING administrator approval.",
+                f"Paddy transaction {transaction_id} submitted successfully and recorded on both Farmer & Admin dashboards.",
                 "success",
             )
             return redirect(url_for("farmer_transactions"))
@@ -484,7 +535,8 @@ def farmer_transactions():
 
     sql += " ORDER BY t.id DESC"
 
-    transactions = db.query_db(sql, params)
+    transactions_raw = db.query_db(sql, params)
+    transactions = [_enrich_tx_row(tx) for tx in transactions_raw]
 
     return render_template(
         "transaction_history.html",
@@ -500,7 +552,7 @@ def farmer_transactions():
 @auth.farmer_required
 def farmer_transaction_details(tx_id):
     farmer_id = session.get("user_id")
-    tx = db.query_db(
+    tx_raw = db.query_db(
         """
         SELECT t.*, f.name AS farmer_name, f.mobile AS farmer_mobile, f.village AS farmer_village,
                r.mill_name AS current_mill_name, r.location AS mill_location
@@ -513,10 +565,11 @@ def farmer_transaction_details(tx_id):
         one=True,
     )
 
-    if not tx:
+    if not tx_raw:
         flash("Transaction not found or you do not have permission to view it.", "danger")
         return redirect(url_for("farmer_transactions"))
 
+    tx = _enrich_tx_row(tx_raw)
     return render_template("transaction_details.html", tx=tx)
 
 
@@ -654,24 +707,29 @@ def admin_dashboard():
     total_farmers = db.query_db("SELECT COUNT(*) FROM farmers", one=True)[0]
     total_mills = db.query_db("SELECT COUNT(*) FROM rice_mills", one=True)[0]
     active_mills = db.query_db("SELECT COUNT(*) FROM rice_mills WHERE is_active = 1", one=True)[0]
-    total_tx = db.query_db("SELECT COUNT(*) FROM transactions", one=True)[0]
-    pending_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE status = 'PENDING'", one=True)[0]
-    approved_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE status = 'APPROVED'", one=True)[0]
-    rejected_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE status = 'REJECTED'", one=True)[0]
-    paid_tx = db.query_db("SELECT COUNT(*) FROM transactions WHERE payment_status = 'COMPLETED'", one=True)[0]
 
-    pending_transactions = db.query_db(
+    all_txs_raw = db.query_db(
         """
         SELECT t.*, f.name AS farmer_name, f.mobile AS farmer_mobile, f.village AS farmer_village,
                r.mill_name AS current_mill_name
         FROM transactions t
         JOIN farmers f ON t.farmer_id = f.id
         LEFT JOIN rice_mills r ON t.rice_mill_id = r.id
-        WHERE t.status = 'PENDING'
         ORDER BY t.id DESC
-        LIMIT 10
         """
     )
+    all_txs = [_enrich_tx_row(tx) for tx in all_txs_raw]
+
+    total_tx = len(all_txs)
+    total_bags = sum(int(r.get("number_of_bags") or 0) for r in all_txs)
+    total_net_amount = round(sum(float(r.get("net_amount") or 0) for r in all_txs), 2)
+    paid_tx = sum(1 for r in all_txs if r.get("payment_status") == "COMPLETED")
+
+    total_credit_amount = db.query_db("SELECT COALESCE(SUM(credit_amount), 0) FROM farmer_payments", one=True)[0] or 0
+    total_credit_amount = round(float(total_credit_amount), 2)
+    balance_amount = round(total_net_amount - total_credit_amount, 2)
+
+    recent_transactions = all_txs[:12]
 
     return render_template(
         "admin_dashboard.html",
@@ -679,11 +737,12 @@ def admin_dashboard():
         total_mills=total_mills,
         active_mills=active_mills,
         total_tx=total_tx,
-        pending_tx=pending_tx,
-        approved_tx=approved_tx,
-        rejected_tx=rejected_tx,
+        total_bags=total_bags,
+        total_net_amount=total_net_amount,
+        total_credit_amount=total_credit_amount,
+        balance_amount=balance_amount,
         paid_tx=paid_tx,
-        pending_transactions=pending_transactions,
+        recent_transactions=recent_transactions,
     )
 
 
@@ -812,21 +871,30 @@ def toggle_rice_mill(mill_id):
 
 # ---------------- ADMIN TRANSACTION MANAGEMENT & APPROVAL ----------------
 
-@app.route("/admin/transactions")
-@auth.admin_required
-def admin_transactions():
-    search_q = request.args.get("search", "").strip()
-    status_filter = request.args.get("status", "ALL").strip().upper()
-    payment_filter = request.args.get("payment_status", "ALL").strip().upper()
-    mill_filter = request.args.get("mill_id", "").strip()
-    date_filter = request.args.get("date", "").strip()
+def _parse_iso_date(date_str):
+    """Validate YYYY-MM-DD date string; return normalized string or empty string."""
+    if not date_str:
+        return ""
+    cleaned = date_str.strip()
+    try:
+        datetime.datetime.strptime(cleaned, "%Y-%m-%d")
+        return cleaned
+    except ValueError:
+        return ""
 
+
+def _build_admin_tx_query(search_q="", status_filter="ALL", payment_filter="ALL",
+                          mill_filter="", farmer_filter="", from_date="", to_date="",
+                          date_filter="", sort_order="DESC"):
+    """Build parameterized SQL and filter values for admin ledger & bank-style statements."""
     sql = """
     SELECT t.*, f.name AS farmer_name, f.mobile AS farmer_mobile, f.village AS farmer_village,
-           r.mill_name AS current_mill_name
+           r.mill_name AS current_mill_name, r.location AS mill_location,
+           a.username AS decider_admin_username
     FROM transactions t
     JOIN farmers f ON t.farmer_id = f.id
     LEFT JOIN rice_mills r ON t.rice_mill_id = r.id
+    LEFT JOIN admins a ON t.decided_by_admin_id = a.id
     WHERE 1=1
     """
     params = []
@@ -858,13 +926,58 @@ def admin_transactions():
         except ValueError:
             pass
 
-    if date_filter:
+    if farmer_filter:
+        try:
+            sql += " AND t.farmer_id = ?"
+            params.append(int(farmer_filter))
+        except ValueError:
+            pass
+
+    if from_date:
+        sql += " AND t.transaction_timestamp >= ?"
+        params.append(from_date)
+
+    if to_date:
+        sql += " AND t.transaction_timestamp <= ?"
+        params.append(f"{to_date} 23:59:59")
+
+    if date_filter and not from_date and not to_date:
         sql += " AND t.transaction_timestamp LIKE ?"
         params.append(f"{date_filter}%")
 
-    sql += " ORDER BY t.id DESC"
+    order_dir = "ASC" if str(sort_order).upper() == "ASC" else "DESC"
+    sql += f" ORDER BY t.transaction_timestamp {order_dir}, t.id {order_dir}"
+    return sql, params
 
-    transactions = db.query_db(sql, params)
+
+@app.route("/admin/transactions")
+@auth.admin_required
+def admin_transactions():
+    search_q = request.args.get("search", "").strip()
+    status_filter = request.args.get("status", "ALL").strip().upper()
+    payment_filter = request.args.get("payment_status", "ALL").strip().upper()
+    mill_filter = request.args.get("mill_id", "").strip()
+    date_filter = _parse_iso_date(request.args.get("date", ""))
+    from_date = _parse_iso_date(request.args.get("from_date", ""))
+    to_date = _parse_iso_date(request.args.get("to_date", ""))
+
+    if date_filter and not from_date and not to_date:
+        from_date = date_filter
+        to_date = date_filter
+
+    sql, params = _build_admin_tx_query(
+        search_q=search_q,
+        status_filter=status_filter,
+        payment_filter=payment_filter,
+        mill_filter=mill_filter,
+        from_date=from_date,
+        to_date=to_date,
+        date_filter=date_filter,
+        sort_order="DESC",
+    )
+
+    transactions_raw = db.query_db(sql, params)
+    transactions = [_enrich_tx_row(tx) for tx in transactions_raw]
     mills = db.query_db("SELECT id, mill_name FROM rice_mills ORDER BY mill_name ASC")
 
     return render_template(
@@ -876,13 +989,403 @@ def admin_transactions():
         payment_filter=payment_filter,
         mill_filter=mill_filter,
         date_filter=date_filter,
+        from_date=from_date,
+        to_date=to_date,
+    )
+
+
+@app.route("/admin/transactions/statement")
+@auth.admin_required
+def admin_transaction_statement():
+    """
+    Printable Excel-Style Consolidated Sales & Ledger Statement:
+    Matches the standard paddy canvasing sales sheet (S.No, Date, Lorry, Waybill,
+    Variety, Bags, Kata, Short Qty, Alv Qty, Kgs, Nikaram, Rate, Amount, Kirai, Rusum, Net)
+    and Payment Credit / Debit / Balance summary below.
+    """
+    search_q = request.args.get("search", "").strip()
+    status_filter = request.args.get("status", "ALL").strip().upper()
+    payment_filter = request.args.get("payment_status", "ALL").strip().upper()
+    mill_filter = request.args.get("mill_id", "").strip()
+    farmer_filter = request.args.get("farmer_id", "").strip()
+    raw_from = request.args.get("from_date", "").strip()
+    raw_to = request.args.get("to_date", "").strip()
+    raw_date = request.args.get("date", "").strip()
+    sort_order = request.args.get("sort", "ASC").strip().upper()
+    if sort_order not in ("ASC", "DESC"):
+        sort_order = "ASC"
+
+    from_date = _parse_iso_date(raw_from)
+    to_date = _parse_iso_date(raw_to)
+    date_filter = _parse_iso_date(raw_date)
+
+    if (raw_from and not from_date) or (raw_to and not to_date):
+        flash("Invalid date format provided. Please use YYYY-MM-DD dates.", "warning")
+
+    if date_filter and not from_date and not to_date:
+        from_date = date_filter
+        to_date = date_filter
+
+    if from_date and to_date and from_date > to_date:
+        from_date, to_date = to_date, from_date
+        flash("From Date was after To Date; the date range was adjusted automatically.", "info")
+
+    sql, params = _build_admin_tx_query(
+        search_q=search_q,
+        status_filter=status_filter,
+        payment_filter=payment_filter,
+        mill_filter=mill_filter,
+        farmer_filter=farmer_filter,
+        from_date=from_date,
+        to_date=to_date,
+        date_filter=date_filter,
+        sort_order=sort_order,
+    )
+
+    transactions = db.query_db(sql, params)
+    mills = db.query_db("SELECT id, mill_name FROM rice_mills ORDER BY mill_name ASC")
+    farmers = db.query_db("SELECT id, name, mobile, village FROM farmers ORDER BY name ASC")
+
+    # Enrich each row with computed Nikaram, Amount, Kirai, Rusum, Net
+    tx_rows = [_enrich_tx_row(tx) for tx in transactions]
+
+    total_count = len(tx_rows)
+    total_bags = sum(int(r.get("number_of_bags") or 0) for r in tx_rows)
+    total_weight_kg = sum(float(r.get("kata") or 0) for r in tx_rows)
+    total_nikaram = round(sum(float(r.get("nikaram") or 0) for r in tx_rows), 2)
+    grand_total_amount = round(sum(float(r.get("computed_amount") or 0) for r in tx_rows), 2)
+    total_kirai = round(sum(float(r.get("kirai") or 0) for r in tx_rows), 2)
+    total_rusum = round(sum(float(r.get("rusum") or 0) for r in tx_rows), 2)
+    total_net_amount = round(sum(float(r.get("net_amount") or 0) for r in tx_rows), 2)
+    est_net_weight_kg = total_bags * 75
+
+    approved_count = sum(1 for r in tx_rows if r["status"] in ("APPROVED", "RECORDED"))
+    pending_count = sum(1 for r in tx_rows if r["status"] == "PENDING")
+    rejected_count = sum(1 for r in tx_rows if r["status"] == "REJECTED")
+    paid_count = sum(1 for r in tx_rows if r["payment_status"] == "COMPLETED")
+    unpaid_count = total_count - paid_count
+
+    approved_bags = sum(int(r.get("number_of_bags") or 0) for r in tx_rows if r["status"] in ("APPROVED", "RECORDED"))
+    paid_bags = sum(int(r.get("number_of_bags") or 0) for r in tx_rows if r["payment_status"] == "COMPLETED")
+
+    # Fetch Credit / RTGS payments matching filters
+    pay_sql = """
+    SELECT fp.*, f.name AS farmer_name, r.mill_name AS mill_name
+    FROM farmer_payments fp
+    LEFT JOIN farmers f ON fp.farmer_id = f.id
+    LEFT JOIN rice_mills r ON fp.rice_mill_id = r.id
+    WHERE 1=1
+    """
+    pay_params = []
+    if farmer_filter and farmer_filter.isdigit():
+        pay_sql += " AND fp.farmer_id = ?"
+        pay_params.append(int(farmer_filter))
+    if mill_filter and mill_filter.isdigit():
+        pay_sql += " AND fp.rice_mill_id = ?"
+        pay_params.append(int(mill_filter))
+    if from_date:
+        pay_sql += " AND fp.payment_date >= ?"
+        pay_params.append(from_date)
+    if to_date:
+        pay_sql += " AND fp.payment_date <= ?"
+        pay_params.append(to_date)
+    pay_sql += " ORDER BY fp.payment_date ASC, fp.id ASC"
+
+    payment_entries = db.query_db(pay_sql, pay_params)
+    total_credit_amount = round(sum(float(p["credit_amount"] or 0) for p in payment_entries), 2)
+    total_debit_amount = total_net_amount
+    balance_amount = round(total_debit_amount - total_credit_amount, 2)
+
+    # Resolve selected mill / farmer display names
+    selected_mill_name = None
+    if mill_filter:
+        for m in mills:
+            if str(m["id"]) == str(mill_filter):
+                selected_mill_name = m["mill_name"]
+                break
+
+    selected_farmer_name = None
+    if farmer_filter:
+        for f in farmers:
+            if str(f["id"]) == str(farmer_filter):
+                selected_farmer_name = f"{f['name']} ({f['village']})"
+                break
+
+    if from_date and to_date:
+        period_label = f"{from_date}" if from_date == to_date else f"{from_date} to {to_date}"
+    elif from_date:
+        period_label = f"From {from_date} onwards"
+    elif to_date:
+        period_label = f"Up to {to_date}"
+    else:
+        period_label = "All Recorded Dates"
+
+    now_dt = datetime.datetime.now()
+    generated_at = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    statement_ref = f"SSC-STMT-{now_dt.strftime('%Y%m%d-%H%M%S')}"
+
+    today_str = now_dt.strftime("%Y-%m-%d")
+    week_start_str = (now_dt - datetime.timedelta(days=6)).strftime("%Y-%m-%d")
+    month_start_str = now_dt.strftime("%Y-%m-01")
+
+    return render_template(
+        "admin_statement.html",
+        transactions=tx_rows,
+        mills=mills,
+        farmers=farmers,
+        search_q=search_q,
+        status_filter=status_filter,
+        payment_filter=payment_filter,
+        mill_filter=mill_filter,
+        farmer_filter=farmer_filter,
+        from_date=from_date,
+        to_date=to_date,
+        sort_order=sort_order,
+        total_count=total_count,
+        total_bags=total_bags,
+        total_weight_kg=total_weight_kg,
+        total_nikaram=total_nikaram,
+        grand_total_amount=grand_total_amount,
+        total_kirai=total_kirai,
+        total_rusum=total_rusum,
+        total_net_amount=total_net_amount,
+        payment_entries=payment_entries,
+        total_credit_amount=total_credit_amount,
+        total_debit_amount=total_debit_amount,
+        balance_amount=balance_amount,
+        est_net_weight_kg=est_net_weight_kg,
+        approved_count=approved_count,
+        pending_count=pending_count,
+        rejected_count=rejected_count,
+        paid_count=paid_count,
+        unpaid_count=unpaid_count,
+        approved_bags=approved_bags,
+        paid_bags=paid_bags,
+        selected_mill_name=selected_mill_name,
+        selected_farmer_name=selected_farmer_name,
+        period_label=period_label,
+        generated_at=generated_at,
+        statement_ref=statement_ref,
+        today_str=today_str,
+        week_start_str=week_start_str,
+        month_start_str=month_start_str,
+    )
+
+
+@app.route("/admin/transactions/statement/save-rates", methods=["POST"])
+@auth.admin_required
+def admin_save_statement_rates():
+    """
+    Save all inline Excel sheet fields (Waybill, Kata, Short Qty, Alv Qty, Kgs, Rate, Kirai, Rusum)
+    entered in the Admin Statement view, compute Nikaram/Amount/Net, and notify affected farmers.
+    """
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed. Please refresh and try again.", "danger")
+        return redirect(url_for("admin_transaction_statement"))
+
+    # Gather all transaction IDs submitted via rate_<tx_id> or kata_<tx_id>
+    tx_ids = []
+    seen = set()
+    for key in request.form.keys():
+        for prefix in ("rate_", "kata_", "waybill_", "short_", "alv_", "kgs_", "kirai_", "rusum_"):
+            if key.startswith(prefix):
+                tid = key[len(prefix):].strip()
+                if tid and tid not in seen:
+                    seen.add(tid)
+                    tx_ids.append(tid)
+
+    def _safe_float(raw, default_val=0.0):
+        try:
+            v = float(str(raw).strip())
+            return v if v >= 0 else default_val
+        except (ValueError, TypeError):
+            return default_val
+
+    updated_count = 0
+    for tx_id in tx_ids:
+        tx_row = db.query_db(
+            """
+            SELECT farmer_id, number_of_bags, vehicle_weight_kg, waybill_no,
+                   short_qty, alv_qty, kgs_per_bag, rate_per_bag, kirai, rusum
+            FROM transactions WHERE transaction_id = ?
+            """,
+            (tx_id,),
+            one=True,
+        )
+        if not tx_row:
+            continue
+
+        bags = int(tx_row["number_of_bags"] or 0)
+        waybill_no = request.form.get(f"waybill_{tx_id}", tx_row["waybill_no"] or "X").strip() or "X"
+        kata = _safe_float(request.form.get(f"kata_{tx_id}"), float(tx_row["vehicle_weight_kg"] or 0))
+        short_q = _safe_float(request.form.get(f"short_{tx_id}"), float(tx_row["short_qty"] or 0))
+        alv_q = _safe_float(request.form.get(f"alv_{tx_id}"), float(tx_row["alv_qty"] or 0))
+        kgs = _safe_float(request.form.get(f"kgs_{tx_id}"), float(tx_row["kgs_per_bag"] or 75))
+        if kgs <= 0:
+            kgs = 75.0
+        rate_val = _safe_float(request.form.get(f"rate_{tx_id}"), float(tx_row["rate_per_bag"] or 0))
+        kirai_val = _safe_float(request.form.get(f"kirai_{tx_id}"), float(tx_row["kirai"] or 0))
+        rusum_val = _safe_float(request.form.get(f"rusum_{tx_id}"), float(tx_row["rusum"] or 0))
+
+        calc = auth.calculate_paddy_ledger(
+            kata_kg=kata,
+            bags=bags,
+            short_qty=short_q,
+            alv_qty=alv_q,
+            kgs_per_bag=kgs,
+            rate=rate_val,
+            kirai=kirai_val,
+            rusum=rusum_val,
+        )
+
+        db.query_db(
+            """
+            UPDATE transactions
+            SET waybill_no = ?,
+                vehicle_weight_kg = ?,
+                short_qty = ?,
+                alv_qty = ?,
+                kgs_per_bag = ?,
+                nikaram = ?,
+                rate_per_bag = ?,
+                total_amount = ?,
+                kirai = ?,
+                rusum = ?,
+                net_amount = ?
+            WHERE transaction_id = ?
+            """,
+            (
+                waybill_no,
+                calc["kata"],
+                calc["short_qty"],
+                calc["alv_qty"],
+                calc["kgs_per_bag"],
+                calc["nikaram"],
+                calc["rate"],
+                calc["amount"],
+                calc["kirai"],
+                calc["rusum"],
+                calc["net_amount"],
+                tx_id,
+            ),
+            commit=True,
+        )
+        updated_count += 1
+
+    flash(f"Saved Rate/Bag and calculated Total Amount for {updated_count} transaction(s) (with Net Amount & Weighbridge Ledger updated).", "success")
+    return redirect(
+        url_for(
+            "admin_transaction_statement",
+            from_date=request.form.get("filter_from_date", ""),
+            to_date=request.form.get("filter_to_date", ""),
+            status=request.form.get("filter_status", "ALL"),
+            payment_status=request.form.get("filter_payment_status", "ALL"),
+            mill_id=request.form.get("filter_mill_id", ""),
+            farmer_id=request.form.get("filter_farmer_id", ""),
+            sort=request.form.get("filter_sort", "ASC"),
+            search=request.form.get("filter_search", ""),
+        )
+    )
+
+
+@app.route("/admin/payments/add", methods=["POST"])
+@auth.admin_required
+def admin_add_payment():
+    """
+    Admin feature: Record RTGS / NEFT / Cash payment credit entry against a farmer's ledger.
+    Visible on Admin Statement (Credit / Debit / Balance) and Farmer Dashboard.
+    """
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed.", "danger")
+        return redirect(url_for("admin_transaction_statement"))
+
+    payment_date = _parse_iso_date(request.form.get("payment_date", "")) or datetime.datetime.now().strftime("%Y-%m-%d")
+    description = request.form.get("description", "RTGS").strip() or "RTGS"
+    credit_str = request.form.get("credit_amount", "").strip()
+    farmer_id_str = request.form.get("farmer_id", "").strip()
+    mill_id_str = request.form.get("rice_mill_id", "").strip()
+    notes = request.form.get("notes", "").strip()
+
+    try:
+        credit_val = float(credit_str)
+        if credit_val <= 0:
+            raise ValueError("Must be positive")
+    except ValueError:
+        flash("Please enter a valid positive Credit / Payment amount.", "danger")
+        return redirect(url_for("admin_transaction_statement"))
+
+    farmer_id_val = int(farmer_id_str) if farmer_id_str.isdigit() else None
+    mill_id_val = int(mill_id_str) if mill_id_str.isdigit() else None
+    admin_id = session.get("user_id")
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    db.query_db(
+        """
+        INSERT INTO farmer_payments (
+            farmer_id, rice_mill_id, payment_date, description, credit_amount,
+            notes, created_by_admin_id, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (farmer_id_val, mill_id_val, payment_date, description, round(credit_val, 2), notes, admin_id, now_iso),
+        commit=True,
+    )
+
+    if farmer_id_val:
+        db.create_notification(
+            farmer_id=farmer_id_val,
+            title=f"💰 Payment Credit Recorded ({description}: ₹{credit_val:,.0f})",
+            message=f"Sri Srinivasa Canvasing recorded a payment credit of ₹{credit_val:,.2f} via {description} on {payment_date}."
+                    + (f" Note: {notes}" if notes else ""),
+        )
+
+    flash(f"Payment entry '{description}' of ₹{credit_val:,.2f} on {payment_date} added to statement ledger.", "success")
+    return redirect(
+        url_for(
+            "admin_transaction_statement",
+            from_date=request.form.get("filter_from_date", ""),
+            to_date=request.form.get("filter_to_date", ""),
+            status=request.form.get("filter_status", "ALL"),
+            payment_status=request.form.get("filter_payment_status", "ALL"),
+            mill_id=request.form.get("filter_mill_id", ""),
+            farmer_id=request.form.get("filter_farmer_id", ""),
+            sort=request.form.get("filter_sort", "ASC"),
+            search=request.form.get("filter_search", ""),
+        )
+    )
+
+
+@app.route("/admin/payments/<int:pay_id>/delete", methods=["POST"])
+@auth.admin_required
+def admin_delete_payment(pay_id):
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed.", "danger")
+        return redirect(url_for("admin_transaction_statement"))
+
+    db.query_db("DELETE FROM farmer_payments WHERE id = ?", (pay_id,), commit=True)
+    flash("Payment credit entry removed from statement ledger.", "info")
+    return redirect(
+        url_for(
+            "admin_transaction_statement",
+            from_date=request.form.get("filter_from_date", ""),
+            to_date=request.form.get("filter_to_date", ""),
+            status=request.form.get("filter_status", "ALL"),
+            payment_status=request.form.get("filter_payment_status", "ALL"),
+            mill_id=request.form.get("filter_mill_id", ""),
+            farmer_id=request.form.get("filter_farmer_id", ""),
+            sort=request.form.get("filter_sort", "ASC"),
+            search=request.form.get("filter_search", ""),
+        )
     )
 
 
 @app.route("/admin/transactions/<tx_id>")
 @auth.admin_required
 def admin_transaction_details(tx_id):
-    tx = db.query_db(
+    tx_raw = db.query_db(
         """
         SELECT t.*, f.name AS farmer_name, f.mobile AS farmer_mobile, f.village AS farmer_village,
                f.aadhaar AS farmer_aadhaar,
@@ -898,10 +1401,11 @@ def admin_transaction_details(tx_id):
         one=True,
     )
 
-    if not tx:
+    if not tx_raw:
         flash("Transaction not found.", "danger")
         return redirect(url_for("admin_transactions"))
 
+    tx = _enrich_tx_row(tx_raw)
     mills = db.query_db("SELECT id, mill_name FROM rice_mills WHERE is_active = 1 ORDER BY mill_name ASC")
 
     return render_template("admin_transaction_details.html", tx=tx, mills=mills)
@@ -1003,6 +1507,165 @@ def admin_transaction_payment(tx_id):
         )
         flash(f"Payment status reset to PENDING for transaction {tx_id}.", "info")
 
+    return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+
+@app.route("/admin/transactions/<tx_id>/rate", methods=["POST"])
+@auth.admin_required
+def admin_transaction_rate(tx_id):
+    """
+    Admin feature: Set or update rate per bag (INR) and calculate total_amount & net_amount for a transaction.
+    """
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed.", "danger")
+        return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+    tx = db.query_db(
+        """
+        SELECT id, farmer_id, number_of_bags, vehicle_weight_kg, short_qty, alv_qty,
+               kgs_per_bag, kirai, rusum
+        FROM transactions WHERE transaction_id = ?
+        """,
+        (tx_id,),
+        one=True,
+    )
+    if not tx:
+        flash("Transaction not found.", "danger")
+        return redirect(url_for("admin_transactions"))
+
+    rate_str = request.form.get("rate_per_bag", "").strip()
+    try:
+        rate_val = float(rate_str) if rate_str != "" else 0.0
+        if rate_val < 0:
+            raise ValueError("Negative rate")
+    except ValueError:
+        flash("Please enter a valid non-negative rate per bag.", "danger")
+        return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+    calc = auth.calculate_paddy_ledger(
+        kata_kg=tx["vehicle_weight_kg"] or 0,
+        bags=tx["number_of_bags"] or 0,
+        short_qty=tx["short_qty"] or 0,
+        alv_qty=tx["alv_qty"] or 0,
+        kgs_per_bag=tx["kgs_per_bag"] or 75,
+        rate=rate_val,
+        kirai=tx["kirai"] or 0,
+        rusum=tx["rusum"] or 0,
+    )
+    db.query_db(
+        "UPDATE transactions SET nikaram = ?, rate_per_bag = ?, total_amount = ?, net_amount = ? WHERE transaction_id = ?",
+        (calc["nikaram"], calc["rate"], calc["amount"], calc["net_amount"], tx_id),
+        commit=True,
+    )
+    flash(f"Rate updated to ₹{calc['rate']:,.2f} (Amount: ₹{calc['amount']:,.2f}, Net: ₹{calc['net_amount']:,.2f}).", "success")
+    return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+
+@app.route("/admin/transactions/<tx_id>/ledger", methods=["POST"])
+@auth.admin_required
+def admin_transaction_ledger(tx_id):
+    """
+    Admin feature: Update full weighbridge & billing ledger fields
+    (Waybill, Kata, Short Qty, Alv Qty, Kgs, Rate, Kirai, Rusum) and notify farmer.
+    """
+    token = request.form.get("csrf_token")
+    if not auth.validate_csrf(token):
+        flash("Security validation failed.", "danger")
+        return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+    tx = db.query_db("SELECT * FROM transactions WHERE transaction_id = ?", (tx_id,), one=True)
+    if not tx:
+        flash("Transaction not found.", "danger")
+        return redirect(url_for("admin_transactions"))
+
+    def _flt(name, default_val=0.0):
+        raw = request.form.get(name, "").strip()
+        if raw == "":
+            return default_val
+        v = float(raw)
+        if v < 0:
+            raise ValueError(f"{name} cannot be negative")
+        return v
+
+    try:
+        waybill_no = request.form.get("waybill_no", "X").strip() or "X"
+        kata = _flt("vehicle_weight_kg", float(tx["vehicle_weight_kg"] or 0))
+        short_q = _flt("short_qty", float(tx["short_qty"] or 0))
+        alv_q = _flt("alv_qty", float(tx["alv_qty"] or 0))
+        kgs = _flt("kgs_per_bag", float(tx["kgs_per_bag"] or 75))
+        if kgs <= 0:
+            kgs = 75.0
+        rate_val = _flt("rate_per_bag", float(tx["rate_per_bag"] or 0))
+        kirai_val = _flt("kirai", float(tx["kirai"] or 0))
+        rusum_val = _flt("rusum", float(tx["rusum"] or 0))
+    except ValueError:
+        flash("Please enter valid non-negative numbers for Kata, Short Qty, Alv Qty, Kgs, Rate, Kirai, and Rusum.", "danger")
+        return redirect(url_for("admin_transaction_details", tx_id=tx_id))
+
+    calc = auth.calculate_paddy_ledger(
+        kata_kg=kata,
+        bags=tx["number_of_bags"] or 0,
+        short_qty=short_q,
+        alv_qty=alv_q,
+        kgs_per_bag=kgs,
+        rate=rate_val,
+        kirai=kirai_val,
+        rusum=rusum_val,
+    )
+
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    db.query_db(
+        """
+        UPDATE transactions
+        SET waybill_no = ?,
+            vehicle_weight_kg = ?,
+            short_qty = ?,
+            alv_qty = ?,
+            kgs_per_bag = ?,
+            nikaram = ?,
+            rate_per_bag = ?,
+            total_amount = ?,
+            kirai = ?,
+            rusum = ?,
+            net_amount = ?,
+            is_admin_edited = 1,
+            admin_edit_timestamp = ?,
+            admin_edit_notes = ?
+        WHERE transaction_id = ?
+        """,
+        (
+            waybill_no,
+            calc["kata"],
+            calc["short_qty"],
+            calc["alv_qty"],
+            calc["kgs_per_bag"],
+            calc["nikaram"],
+            calc["rate"],
+            calc["amount"],
+            calc["kirai"],
+            calc["rusum"],
+            calc["net_amount"],
+            now_iso,
+            f"Weighbridge/Billing updated (Nikaram: {calc['nikaram']}, Rate: {calc['rate']}, Net: ₹{calc['net_amount']:,.0f})",
+            tx_id,
+        ),
+        commit=True,
+    )
+
+    db.create_notification(
+        farmer_id=tx["farmer_id"],
+        transaction_id=tx_id,
+        title=f"📊 Weighbridge & Billing Updated ({tx_id})",
+        message=(
+            f"Sri Srinivasa Canvasing updated weighbridge & billing for {tx_id}: "
+            f"Kata {calc['kata']:,.0f} kg, Alv {calc['alv_qty']:,.0f}, Nikaram {calc['nikaram']}, "
+            f"Rate ₹{calc['rate']:,.0f}, Kirai ₹{calc['kirai']:,.0f}, Rusum ₹{calc['rusum']:,.0f}, "
+            f"Net Payable ₹{calc['net_amount']:,.0f}."
+        ),
+    )
+
+    flash(f"Weighbridge & Net Billing updated for {tx_id} (Nikaram: {calc['nikaram']}, Net: ₹{calc['net_amount']:,.2f}). Farmer notified.", "success")
     return redirect(url_for("admin_transaction_details", tx_id=tx_id))
 
 
@@ -1199,6 +1862,13 @@ def admin_transaction_edit(tx_id):
         vehicle_number = request.form.get("vehicle_number", "").strip().upper()
         vehicle_weight_kg_str = request.form.get("vehicle_weight_kg", "").strip()
         driver_mobile = request.form.get("driver_mobile", "").strip()
+        waybill_no = request.form.get("waybill_no", tx["waybill_no"] or "X").strip() or "X"
+        short_qty_str = request.form.get("short_qty", "").strip()
+        alv_qty_str = request.form.get("alv_qty", "").strip()
+        kgs_per_bag_str = request.form.get("kgs_per_bag", "").strip()
+        rate_per_bag_str = request.form.get("rate_per_bag", "").strip()
+        kirai_str = request.form.get("kirai", "").strip()
+        rusum_str = request.form.get("rusum", "").strip()
         edit_notes = request.form.get("edit_notes", "").strip()
 
         errors = []
@@ -1235,6 +1905,33 @@ def admin_transaction_edit(tx_id):
         if not auth.validate_mobile(driver_mobile):
             errors.append("Driver mobile must be a valid 10-digit number.")
 
+        existing_rate = float(tx["rate_per_bag"] or 0.0) if "rate_per_bag" in tx.keys() else 0.0
+        existing_short = float(tx["short_qty"] or 0.0) if "short_qty" in tx.keys() else 0.0
+        existing_alv = float(tx["alv_qty"] or 0.0) if "alv_qty" in tx.keys() else 0.0
+        existing_kgs = float(tx["kgs_per_bag"] or 75.0) if "kgs_per_bag" in tx.keys() else 75.0
+        existing_kirai = float(tx["kirai"] or 0.0) if "kirai" in tx.keys() else 0.0
+        existing_rusum = float(tx["rusum"] or 0.0) if "rusum" in tx.keys() else 0.0
+
+        def _parse_opt_num(raw_str, fallback, label, allow_zero=True):
+            if raw_str == "":
+                return fallback
+            try:
+                v = float(raw_str)
+                if v < 0 or (not allow_zero and v == 0):
+                    errors.append(f"{label} must be {'non-negative' if allow_zero else 'greater than zero'}.")
+                    return fallback
+                return v
+            except ValueError:
+                errors.append(f"{label} must be a valid number.")
+                return fallback
+
+        short_qty = _parse_opt_num(short_qty_str, existing_short, "Short Qty")
+        alv_qty = _parse_opt_num(alv_qty_str, existing_alv, "Alv Qty")
+        kgs_per_bag = _parse_opt_num(kgs_per_bag_str, existing_kgs, "Kgs per Bag", allow_zero=False)
+        rate_per_bag = _parse_opt_num(rate_per_bag_str, existing_rate, "Rate")
+        kirai = _parse_opt_num(kirai_str, existing_kirai, "Kirai")
+        rusum = _parse_opt_num(rusum_str, existing_rusum, "Rusum")
+
         if not edit_notes:
             errors.append("Reason for modification is required for administrative audit trail.")
 
@@ -1251,6 +1948,13 @@ def admin_transaction_edit(tx_id):
                 vehicle_number=vehicle_number,
                 vehicle_weight_kg=vehicle_weight_kg,
                 driver_mobile=driver_mobile,
+                waybill_no=waybill_no,
+                short_qty=short_qty,
+                alv_qty=alv_qty,
+                kgs_per_bag=kgs_per_bag,
+                rate_per_bag=rate_per_bag,
+                kirai=kirai,
+                rusum=rusum,
                 edit_notes=edit_notes,
             )
 
@@ -1265,12 +1969,28 @@ def admin_transaction_edit(tx_id):
         if vehicle_number != tx["vehicle_number"]:
             changes.append(f"Vehicle updated to '{vehicle_number}'")
         if abs(vehicle_weight_kg - tx["vehicle_weight_kg"]) > 0.01:
-            changes.append(f"Weight updated to {vehicle_weight_kg:,.1f} kg")
+            changes.append(f"Kata Weight updated to {vehicle_weight_kg:,.1f} kg")
         if driver_mobile != tx["driver_mobile"]:
             changes.append(f"Driver contact updated to '{driver_mobile}'")
+        if abs(rate_per_bag - existing_rate) > 0.01:
+            changes.append(f"Rate set to ₹{rate_per_bag:,.2f}")
+        if abs(kirai - existing_kirai) > 0.01:
+            changes.append(f"Kirai set to ₹{kirai:,.2f}")
+        if abs(rusum - existing_rusum) > 0.01:
+            changes.append(f"Rusum set to ₹{rusum:,.2f}")
 
         now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         mill_snapshot = selected_mill["mill_name"] if selected_mill else tx["rice_mill_name_snapshot"]
+        calc = auth.calculate_paddy_ledger(
+            kata_kg=vehicle_weight_kg,
+            bags=number_of_bags,
+            short_qty=short_qty,
+            alv_qty=alv_qty,
+            kgs_per_bag=kgs_per_bag,
+            rate=rate_per_bag,
+            kirai=kirai,
+            rusum=rusum,
+        )
 
         db.query_db(
             """
@@ -1282,6 +2002,16 @@ def admin_transaction_edit(tx_id):
                 vehicle_number = ?,
                 vehicle_weight_kg = ?,
                 driver_mobile = ?,
+                waybill_no = ?,
+                short_qty = ?,
+                alv_qty = ?,
+                kgs_per_bag = ?,
+                nikaram = ?,
+                rate_per_bag = ?,
+                total_amount = ?,
+                kirai = ?,
+                rusum = ?,
+                net_amount = ?,
                 is_admin_edited = 1,
                 admin_edit_timestamp = ?,
                 admin_edit_notes = ?
@@ -1293,8 +2023,18 @@ def admin_transaction_edit(tx_id):
                 paddy_type,
                 number_of_bags,
                 vehicle_number,
-                vehicle_weight_kg,
+                calc["kata"],
                 driver_mobile,
+                waybill_no,
+                calc["short_qty"],
+                calc["alv_qty"],
+                calc["kgs_per_bag"],
+                calc["nikaram"],
+                calc["rate"],
+                calc["amount"],
+                calc["kirai"],
+                calc["rusum"],
+                calc["net_amount"],
                 now_iso,
                 edit_notes,
                 tx_id,
@@ -1333,7 +2073,7 @@ def view_receipt(tx_id):
         flash("Please log in to view this receipt.", "warning")
         return redirect(url_for("login"))
 
-    tx = db.query_db(
+    tx_raw = db.query_db(
         """
         SELECT t.*, f.name AS farmer_name, f.mobile AS farmer_mobile, f.village AS farmer_village,
                r.mill_name AS current_mill_name, r.location AS mill_location,
@@ -1348,18 +2088,19 @@ def view_receipt(tx_id):
         one=True,
     )
 
-    if not tx:
+    if not tx_raw:
         abort(404)
 
-    if role == "farmer" and tx["farmer_id"] != user_id:
+    if role == "farmer" and tx_raw["farmer_id"] != user_id:
         abort(403)
 
-    if tx["status"] != "APPROVED":
-        flash("Receipts are generated only for APPROVED transactions.", "warning")
+    if tx_raw["status"] == "REJECTED":
+        flash("Receipts are not issued for rejected transactions.", "warning")
         if role == "admin":
             return redirect(url_for("admin_transaction_details", tx_id=tx_id))
         return redirect(url_for("farmer_transaction_details", tx_id=tx_id))
 
+    tx = _enrich_tx_row(tx_raw)
     verify_url = request.url_root.rstrip("/") + url_for("verify_transaction", tx_id=tx_id)
     qr_data_uri = auth.generate_qr_data_uri(verify_url)
 
@@ -1378,11 +2119,13 @@ def view_receipt(tx_id):
 
 @app.route("/verify/<tx_id>")
 def verify_transaction(tx_id):
-    tx = db.query_db(
+    tx_raw = db.query_db(
         """
         SELECT t.transaction_id, t.paddy_type, t.number_of_bags, t.vehicle_number,
                t.vehicle_weight_kg, t.transaction_timestamp, t.status, t.decision_timestamp,
                t.rice_mill_name_snapshot, t.payment_status, t.payment_timestamp, t.payment_notes,
+               t.waybill_no, t.short_qty, t.alv_qty, t.kgs_per_bag, t.nikaram,
+               t.rate_per_bag, t.total_amount, t.kirai, t.rusum, t.net_amount,
                r.mill_name AS current_mill_name, r.location AS mill_location,
                f.name AS farmer_name, f.village AS farmer_village
         FROM transactions t
@@ -1393,6 +2136,7 @@ def verify_transaction(tx_id):
         (tx_id,),
         one=True,
     )
+    tx = _enrich_tx_row(tx_raw) if tx_raw else None
 
     return render_template("verify_transaction.html", tx=tx, query_id=tx_id)
 

@@ -1,0 +1,303 @@
+{% extends "base.html" %}
+
+{% block title %}Farmer Dashboard - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div class="content-card">
+    <!-- Header Banner -->
+    <div class="card-header-styled">
+        <div>
+            <h2 class="card-title">👨‍🌾 Farmer Dashboard</h2>
+            <div class="card-subtitle-meta">
+                Welcome, <strong>{{ farmer['name'] }}</strong> &bull; Village: <strong>{{ farmer['village'] }}</strong> &bull; Mobile: <strong>{{ mask_mobile(farmer['mobile']) }}</strong> &bull; Mandapeta, East Godavari
+            </div>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <a href="{{ url_for('new_transaction') }}" class="btn btn-emerald">
+                + New Paddy Transaction
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-danger-outline btn-sm">
+                Logout
+            </a>
+        </div>
+    </div>
+
+    <!-- Summary Metrics Cards (Direct Ledger View - No Approval Wait) -->
+    <div class="stats-grid">
+        <a href="{{ url_for('farmer_transactions') }}" class="stat-card stat-gold" style="text-decoration: none;">
+            <div class="stat-label">Total Transactions</div>
+            <div class="stat-value">{{ total_tx }}</div>
+            <div class="stat-foot" style="color: var(--gold-hover);">{{ '{:,}'.format(total_bags) }} bags dispatched &rarr;</div>
+        </a>
+
+        <a href="{{ url_for('farmer_transactions') }}" class="stat-card" style="text-decoration: none;">
+            <div class="stat-label">Total Paddy Net (Debit)</div>
+            <div class="stat-value" style="color: var(--primary-blue); font-size: 1.65rem;">₹{{ '{:,.0f}'.format(total_net_amount) }}</div>
+            <div class="stat-foot">View weighbridge ledger &rarr;</div>
+        </a>
+
+        <a href="#farmer-payment-ledger" class="stat-card stat-approved" style="text-decoration: none;" onclick="document.getElementById('farmer-payment-ledger').scrollIntoView({behavior: 'smooth'}); return false;">
+            <div class="stat-label">Payments Completed (Credit)</div>
+            <div class="stat-value" style="color: var(--emerald-primary); font-size: 1.65rem;">₹{{ '{:,.0f}'.format(total_credit_amount) }}</div>
+            <div class="stat-foot" style="color: var(--emerald-primary);">{{ paid_tx }} settled lots &rarr;</div>
+        </a>
+
+        <a href="#farmer-payment-ledger" class="stat-card stat-pending" style="text-decoration: none;" onclick="document.getElementById('farmer-payment-ledger').scrollIntoView({behavior: 'smooth'}); return false;">
+            <div class="stat-label">Balance Due</div>
+            <div class="stat-value" style="color: #B45309; font-size: 1.65rem;">₹{{ '{:,.0f}'.format(balance_amount) }}</div>
+            <div class="stat-foot" style="color: #B45309;">Net minus RTGS credits &rarr;</div>
+        </a>
+    </div>
+
+    <!-- Administrative Notifications Feed -->
+    {% if notifications %}
+        <div class="notif-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.35rem;">📢</span>
+                    <h3 style="font-family: var(--font-serif); color: var(--primary-blue); font-size: 1.22rem; margin: 0;">
+                        Important Office Updates &amp; Administrative Notices
+                    </h3>
+                    {% if unread_notifications_count > 0 %}
+                        <span class="badge" style="background: #DC2626; color: #FFFFFF;">
+                            {{ unread_notifications_count }} Unread
+                        </span>
+                    {% endif %}
+                </div>
+                {% if unread_notifications_count > 0 %}
+                    <form method="POST" action="{{ url_for('farmer_mark_all_notifications_read') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline btn-sm" style="font-size: 0.82rem; padding: 5px 12px;">
+                            ✓ Mark All as Read
+                        </button>
+                    </form>
+                {% endif %}
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+                {% for n in notifications %}
+                    <div class="notif-item {{ 'unread' if not n['is_read'] else 'read' }}">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+                            <strong style="color: var(--primary-blue); font-size: 0.98rem;">
+                                {% if not n['is_read'] %}🔔 {% endif %}{{ n['title'] }}
+                            </strong>
+                            <span style="font-size: 0.8rem; color: var(--text-muted);">{{ n['created_at'] }}</span>
+                        </div>
+                        <p style="margin: 6px 0 8px; font-size: 0.92rem; color: var(--text-dark); line-height: 1.5;">
+                            {{ n['message'] }}
+                        </p>
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem;">
+                            {% if n['transaction_id'] %}
+                                <a href="{{ url_for('farmer_transaction_details', tx_id=n['transaction_id']) }}" style="color: var(--gold-hover); font-weight: 700; text-decoration: underline;">
+                                    View Affected Transaction ({{ n['transaction_id'] }}) &rarr;
+                                </a>
+                            {% else %}
+                                <span style="color: var(--text-muted);">Account / Payment Update</span>
+                            {% endif %}
+
+                            {% if not n['is_read'] %}
+                                <form method="POST" action="{{ url_for('farmer_dismiss_notification', notif_id=n['id']) }}" style="display: inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" style="background: none; border: none; color: var(--text-muted); font-size: 0.82rem; cursor: pointer; text-decoration: underline;">
+                                        Dismiss
+                                    </button>
+                                </form>
+                            {% else %}
+                                <span style="color: var(--emerald-primary); font-size: 0.8rem; font-weight: 600;">✓ Read</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+
+    <!-- Navigation Hub -->
+    <div class="section-panel">
+        <h3 class="section-panel-title">⚡ Quick Navigation &amp; Actions</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 12px;">
+            <a href="{{ url_for('new_transaction') }}" class="btn btn-primary btn-sm" style="justify-content: flex-start;">
+                1. 🌾 New Paddy Transaction
+            </a>
+            <a href="{{ url_for('farmer_transactions') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start;">
+                2. 📜 My Transaction Ledger ({{ total_tx }})
+            </a>
+            <a href="{{ url_for('farmer_transactions', payment_status='COMPLETED') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start; color: var(--emerald-primary); border-color: var(--emerald-border);">
+                3. 💰 Completed Payments ({{ paid_tx }})
+            </a>
+            <a href="{{ url_for('farmer_transactions') }}" class="btn btn-outline btn-sm" style="justify-content: flex-start;">
+                4. 🧾 View &amp; Print Receipts
+            </a>
+            <a href="#farmer-profile" class="btn btn-outline btn-sm" style="justify-content: flex-start;" onclick="document.getElementById('farmer-profile').scrollIntoView({behavior: 'smooth'}); return false;">
+                5. 👤 My Profile Details
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-danger-outline btn-sm" style="justify-content: flex-start;">
+                6. 🚪 Secure Logout
+            </a>
+        </div>
+    </div>
+
+    <!-- Recent Transactions Table -->
+    <div style="margin-top: 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <h3 style="font-family: var(--font-serif); color: var(--primary-blue); font-size: 1.32rem;">
+                Recent Paddy Transactions &amp; Weighbridge Billing
+            </h3>
+            <a href="{{ url_for('farmer_transactions') }}" style="font-size: 0.9rem; color: var(--gold-hover); font-weight: 700;">
+                View All History &rarr;
+            </a>
+        </div>
+
+        {% if recent_transactions %}
+            <div class="table-responsive">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Date / ID</th>
+                            <th>Rice Mill</th>
+                            <th>Lorry / WB</th>
+                            <th>Variety</th>
+                            <th>Bags</th>
+                            <th>Kata / Alv / Short</th>
+                            <th>Nikaram &times; Rate</th>
+                            <th>Kirai / Rusum</th>
+                            <th>Net (₹)</th>
+                            <th>Payment</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in recent_transactions %}
+                            <tr>
+                                <td>
+                                    <strong>{{ tx['transaction_timestamp'][:10] }}</strong><br>
+                                    <small style="color: var(--text-muted); font-family: monospace;">{{ tx['transaction_id'] }}</small>
+                                </td>
+                                <td>
+                                    <strong>{{ tx['rice_mill_name_snapshot'] or tx['current_mill_name'] or 'Not recorded' }}</strong>
+                                </td>
+                                <td>
+                                    <code>{{ tx['vehicle_number'] }}</code><br>
+                                    <small style="color: var(--text-muted);">WB: {{ tx['waybill_no'] }}</small>
+                                </td>
+                                <td>{{ tx['paddy_type'] }}</td>
+                                <td><strong>{{ tx['number_of_bags'] }}</strong></td>
+                                <td>
+                                    <strong>{{ '{:,.0f}'.format(tx['kata']) }}</strong><br>
+                                    <small style="color: var(--text-muted);">Alv: {{ '{:,.0f}'.format(tx['alv_qty']) }} | S: {{ '{:,.0f}'.format(tx['short_qty']) }}</small>
+                                </td>
+                                <td>
+                                    <strong>{{ '{:,.2f}'.format(tx['nikaram']) }}</strong><br>
+                                    <small style="color: var(--text-muted);">@ ₹{{ '{:,.0f}'.format(tx['effective_rate']) }}</small>
+                                </td>
+                                <td>
+                                    <small>K: ₹{{ '{:,.0f}'.format(tx['kirai']) }}<br>R: ₹{{ '{:,.0f}'.format(tx['rusum']) }}</small>
+                                </td>
+                                <td>
+                                    <strong style="color: var(--primary-blue); font-size: 0.98rem;">₹{{ '{:,.0f}'.format(tx['net_amount']) }}</strong>
+                                </td>
+                                <td>
+                                    {% if tx['payment_status'] == 'COMPLETED' %}
+                                        <span class="badge badge-approved">Completed ✅</span>
+                                    {% else %}
+                                        <span class="badge badge-pending">Pending ⏳</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div style="display: flex; gap: 6px;">
+                                        <a href="{{ url_for('farmer_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
+                                            Details
+                                        </a>
+                                        <a href="{{ url_for('view_receipt', tx_id=tx['transaction_id']) }}" class="btn btn-primary btn-sm">
+                                            Receipt
+                                        </a>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="section-panel" style="text-align: center; padding: 40px 20px; background: #FFFFFF; border-style: dashed;">
+                <p style="color: var(--text-muted); font-size: 1.05rem; margin-bottom: 16px;">
+                    You have not submitted any paddy transactions yet.
+                </p>
+                <a href="{{ url_for('new_transaction') }}" class="btn btn-primary">
+                    + Submit Your First Paddy Lot
+                </a>
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- Payment Credit / Debit / Balance Summary Ledger -->
+    <div id="farmer-payment-ledger" class="section-panel" style="margin-top: 32px; background: #FFFFFF;">
+        <h3 style="font-family: var(--font-serif); color: var(--primary-blue); margin-bottom: 14px; font-size: 1.25rem;">
+            💰 My Account Statement (Credit / Debit / Balance)
+        </h3>
+        <div class="table-responsive" style="margin-bottom: 0;">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Description</th>
+                        <th style="text-align: right;">Credit (Received ₹)</th>
+                        <th style="text-align: right;">Debit (Paddy Net ₹)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>—</td>
+                        <td><strong>Total Paddy Amount (All Lots)</strong></td>
+                        <td style="text-align: right;"></td>
+                        <td style="text-align: right;"><strong>₹{{ '{:,.0f}'.format(total_net_amount) }}</strong></td>
+                    </tr>
+                    {% for p in farmer_payments %}
+                        <tr>
+                            <td>{{ p['payment_date'] }}</td>
+                            <td>{{ p['description'] }}{% if p['mill_name'] %} &mdash; {{ p['mill_name'] }}{% endif %}</td>
+                            <td style="text-align: right; color: var(--emerald-primary); font-weight: 700;">₹{{ '{:,.0f}'.format(p['credit_amount']) }}</td>
+                            <td style="text-align: right;"></td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr style="background: var(--ivory-tint); font-weight: 700;">
+                        <td></td>
+                        <td>Total</td>
+                        <td style="text-align: right; color: var(--emerald-primary);">₹{{ '{:,.0f}'.format(total_credit_amount) }}</td>
+                        <td style="text-align: right; color: var(--primary-blue);">₹{{ '{:,.0f}'.format(total_net_amount) }}</td>
+                    </tr>
+                    <tr style="background: #FEF8E8; font-weight: 700; font-size: 1.05rem;">
+                        <td></td>
+                        <td>Balance Due</td>
+                        <td style="text-align: right; color: #B45309;">₹{{ '{:,.0f}'.format(balance_amount) }}</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- Farmer Profile Card -->
+    <div id="farmer-profile" class="section-panel" style="margin-top: 26px; margin-bottom: 0; background: #FFFFFF; border-left: 5px solid var(--gold-primary);">
+        <h3 style="font-family: var(--font-serif); color: var(--primary-blue); margin-bottom: 14px; font-size: 1.2rem;">
+            👤 Farmer Account Profile
+        </h3>
+        <div class="form-grid-2">
+            <div>
+                <p><strong>Farmer Name:</strong> {{ farmer['name'] }}</p>
+                <p style="margin-top: 8px;"><strong>Registered Mobile:</strong> {{ mask_mobile(farmer['mobile']) }}</p>
+                <p style="margin-top: 8px;"><strong>Village:</strong> {{ farmer['village'] }}, East Godavari District</p>
+            </div>
+            <div>
+                <p><strong>Aadhaar Number:</strong> <code>{{ mask_aadhaar(farmer['aadhaar']) }}</code></p>
+                <p style="margin-top: 8px;"><strong>Member Since:</strong> {{ farmer['created_at'] or 'Recent' }}</p>
+                <p style="margin-top: 8px; font-size: 0.85rem; color: var(--text-muted);">
+                    🔒 For security, your complete Aadhaar number is never displayed publicly or on driver copies.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

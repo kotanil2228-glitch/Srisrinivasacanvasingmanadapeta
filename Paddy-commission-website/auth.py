@@ -137,26 +137,23 @@ def admin_required(f):
 def generate_transaction_id() -> str:
     """
     Generates a unique, readable transaction ID in the format:
-    SSC-YYYYMMDD-XXXXXXXX
-    Ensures uniqueness via database verification.
+    SSC-DDMMYYHMS (e.g., SSC-031226180942 for 03-Dec-2026 18:09:42)
+    Ensures uniqueness via database verification; increments seconds on same-second collision.
     """
-    today_str = datetime.datetime.now().strftime("%Y%m%d")
-    chars = string.ascii_uppercase + string.digits
+    base_dt = datetime.datetime.now()
 
-    max_attempts = 10
-    for _ in range(max_attempts):
-        suffix = "".join(secrets.choice(chars) for _ in range(8))
-        tx_id = f"SSC-{today_str}-{suffix}"
+    for offset_sec in range(120):
+        candidate_dt = base_dt + datetime.timedelta(seconds=offset_sec)
+        tx_id = f"SSC-{candidate_dt.strftime('%d%m%y%H%M%S')}"
 
         # Collision check against database
         existing = db.query_db("SELECT id FROM transactions WHERE transaction_id = ?", (tx_id,), one=True)
         if not existing:
             return tx_id
 
-    # Fallback with timestamp microsecond suffix if extreme collision occurs
-    micro = datetime.datetime.now().strftime("%f")[:4]
-    suffix = "".join(secrets.choice(chars) for _ in range(4)) + micro
-    return f"SSC-{today_str}-{suffix}"
+    # Fallback with microsecond suffix if >120 collisions occur simultaneously
+    micro = datetime.datetime.now().strftime("%f")[:2]
+    return f"SSC-{base_dt.strftime('%d%m%y%H%M%S')}{micro}"
 
 
 def generate_qr_data_uri(verify_url: str) -> str:
@@ -198,3 +195,54 @@ def save_qr_file(verify_url: str, transaction_id: str, output_dir: str) -> str:
     img = qr.make_image(fill_color="#0B1B3D", back_color="white")
     img.save(file_path, format="PNG")
     return f"/static/qr/{filename}"
+
+
+def calculate_paddy_ledger(
+    kata_kg,
+    bags,
+    short_qty=0.0,
+    alv_qty=0.0,
+    kgs_per_bag=75.0,
+    rate=0.0,
+    kirai=0.0,
+    rusum=0.0,
+) -> dict:
+    """
+    Calculate paddy weighbridge & net billing values matching the canvasing ledger:
+    - Nikaram = (Kata - Short Qty - Alv Qty) / Kgs  (falls back to Bags if Kata <= 0)
+    - Amount = round(((Kata - Short Qty - Alv Qty) / Kgs) * Rate)
+    - Net = Amount - Kirai - Rusum
+    """
+    kata = float(kata_kg or 0.0)
+    bags_int = int(bags or 0)
+    short_q = max(0.0, float(short_qty or 0.0))
+    alv_q = max(0.0, float(alv_qty or 0.0))
+    kgs = float(kgs_per_bag or 75.0)
+    if kgs <= 0:
+        kgs = 75.0
+    rate_val = max(0.0, float(rate or 0.0))
+    kirai_val = max(0.0, float(kirai or 0.0))
+    rusum_val = max(0.0, float(rusum or 0.0))
+
+    if kata > 0:
+        net_kata = max(0.0, kata - short_q - alv_q)
+        exact_nikaram = net_kata / kgs
+        nikaram = round(exact_nikaram, 2)
+        amount = float(round(exact_nikaram * rate_val)) if rate_val > 0 else 0.0
+    else:
+        nikaram = float(bags_int)
+        amount = round(nikaram * rate_val, 2) if rate_val > 0 else 0.0
+
+    net_amount = round(amount - kirai_val - rusum_val, 2)
+    return {
+        "kata": round(kata, 2),
+        "short_qty": round(short_q, 2),
+        "alv_qty": round(alv_q, 2),
+        "kgs_per_bag": round(kgs, 2),
+        "nikaram": nikaram,
+        "rate": round(rate_val, 2),
+        "amount": amount,
+        "kirai": round(kirai_val, 2),
+        "rusum": round(rusum_val, 2),
+        "net_amount": net_amount,
+    }

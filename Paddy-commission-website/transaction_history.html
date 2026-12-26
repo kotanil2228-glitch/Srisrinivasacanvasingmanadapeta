@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+
+{% block title %}My Transaction History - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div class="content-card">
+    <div class="card-header-styled">
+        <div>
+            <h2 class="card-title">📜 My Paddy Transaction History &amp; Ledger</h2>
+            <div class="card-subtitle-meta">
+                View Kata, Short Qty, Alv Qty, Kgs, Nikaram, Rate, Amount, Kirai, Rusum, Net Amount, and Payment status for all your lots.
+            </div>
+        </div>
+        <a href="{{ url_for('new_transaction') }}" class="btn btn-emerald btn-sm">
+            + New Transaction
+        </a>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <form method="GET" action="{{ url_for('farmer_transactions') }}" class="filter-panel">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;">
+            <div>
+                <label class="form-label" style="font-size: 0.82rem;">Search Transaction ID</label>
+                <input type="text" name="search" class="form-control" placeholder="e.g. SSC-..." value="{{ search_q or '' }}">
+            </div>
+
+            <div>
+                <label class="form-label" style="font-size: 0.82rem;">Payment Status</label>
+                <select name="payment_status" class="form-select">
+                    <option value="ALL" {% if payment_filter == 'ALL' %}selected{% endif %}>All Payments</option>
+                    <option value="COMPLETED" {% if payment_filter == 'COMPLETED' %}selected{% endif %}>Completed ✅</option>
+                    <option value="PENDING" {% if payment_filter == 'PENDING' %}selected{% endif %}>Pending ⏳</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="form-label" style="font-size: 0.82rem;">Filter by Date</label>
+                <input type="date" name="date" class="form-control" value="{{ date_filter or '' }}">
+            </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 14px; justify-content: flex-end;">
+            <button type="submit" class="btn btn-primary btn-sm">
+                🔍 Apply Filters
+            </button>
+            <a href="{{ url_for('farmer_transactions') }}" class="btn btn-outline btn-sm">
+                Reset
+            </a>
+        </div>
+    </form>
+
+    <!-- Transactions List -->
+    {% if transactions %}
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Date / ID</th>
+                        <th>Rice Mill</th>
+                        <th>Lorry / WB</th>
+                        <th>Variety</th>
+                        <th>Bags</th>
+                        <th>Kata</th>
+                        <th>Short / Alv</th>
+                        <th>Kgs / Nikaram</th>
+                        <th>Rate</th>
+                        <th>Amount</th>
+                        <th>Kirai / Rusum</th>
+                        <th>Net (₹)</th>
+                        <th>Payment</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tx in transactions %}
+                        <tr>
+                            <td>
+                                <strong>{{ tx['transaction_timestamp'][:10] }}</strong><br>
+                                <a href="{{ url_for('farmer_transaction_details', tx_id=tx['transaction_id']) }}" style="font-size: 0.79rem; font-weight: 700; color: var(--secondary-blue); font-family: monospace;">
+                                    {{ tx['transaction_id'] }}
+                                </a>
+                            </td>
+                            <td>
+                                <strong>{{ tx['rice_mill_name_snapshot'] or tx['current_mill_name'] or 'Not recorded' }}</strong>
+                            </td>
+                            <td>
+                                <code>{{ tx['vehicle_number'] }}</code><br>
+                                <small style="color: var(--text-muted);">WB: {{ tx['waybill_no'] }}</small>
+                            </td>
+                            <td>{{ tx['paddy_type'] }}</td>
+                            <td><strong>{{ tx['number_of_bags'] }}</strong></td>
+                            <td>{{ '{:,.0f}'.format(tx['kata']) }}</td>
+                            <td>
+                                <small>S: {{ '{:,.0f}'.format(tx['short_qty']) }}<br>A: {{ '{:,.0f}'.format(tx['alv_qty']) }}</small>
+                            </td>
+                            <td>
+                                {{ '{:,.0f}'.format(tx['kgs_per_bag']) }} kg<br>
+                                <strong>{{ '{:,.2f}'.format(tx['nikaram']) }}</strong>
+                            </td>
+                            <td>₹{{ '{:,.0f}'.format(tx['effective_rate']) }}</td>
+                            <td>₹{{ '{:,.0f}'.format(tx['computed_amount']) }}</td>
+                            <td>
+                                <small>K: ₹{{ '{:,.0f}'.format(tx['kirai']) }}<br>R: ₹{{ '{:,.0f}'.format(tx['rusum']) }}</small>
+                            </td>
+                            <td><strong style="color: var(--primary-blue);">₹{{ '{:,.0f}'.format(tx['net_amount']) }}</strong></td>
+                            <td>
+                                {% if tx['payment_status'] == 'COMPLETED' %}
+                                    <span class="badge badge-approved">Completed ✅</span>
+                                {% else %}
+                                    <span class="badge badge-pending">Pending ⏳</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div style="display: flex; gap: 6px;">
+                                    <a href="{{ url_for('farmer_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
+                                        Details
+                                    </a>
+                                    <a href="{{ url_for('view_receipt', tx_id=tx['transaction_id']) }}" class="btn btn-primary btn-sm">
+                                        Receipt
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="section-panel" style="text-align: center; padding: 40px 20px; background: #FFFFFF; border-style: dashed;">
+            <p style="color: var(--text-muted); font-size: 1.05rem; margin-bottom: 12px;">
+                No transactions found matching your current filter criteria.
+            </p>
+            <a href="{{ url_for('farmer_transactions') }}" class="btn btn-outline btn-sm">
+                Clear Filters
+            </a>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

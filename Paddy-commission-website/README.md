@@ -19,7 +19,7 @@ A secure, professional, responsive, and full-featured web application built for 
 * **Farmer Registration & Login:** Validates 10-digit Indian mobile numbers (`^[6-9]\d{9}$`), 12-digit Aadhaar, village origin, and enforces strong hashed passwords (`scrypt` / `pbkdf2`).
 * **Aadhaar Privacy Protection:** Sensitive Aadhaar numbers are never stored in plaintext and are masked in all user-facing interfaces (e.g. `XXXX-XXXX-1234`).
 * **Farmer Dashboard:** Summary cards for Total, Pending, Approved, and Rejected transactions with quick navigation.
-* **New Paddy Booking:** Auto-generates unique Transaction IDs (`SSC-YYYYMMDD-XXXXXXXX`), pre-fills authenticated farmer details, and provides a **database-backed dropdown of active authorized rice mills**.
+* **New Paddy Booking:** Auto-generates unique Transaction IDs (`SSC-DDMMYYHMS`), pre-fills authenticated farmer details, and provides a **database-backed dropdown of active authorized rice mills**.
 * **Transaction History & Tracking:** Live filtering by status (`PENDING`, `APPROVED`, `REJECTED`), date, and Transaction ID search.
 
 ### 2. Rice Mill Management (Administrator Feature)
@@ -29,7 +29,7 @@ A secure, professional, responsive, and full-featured web application built for 
 * **Duplicate Prevention:** Case-insensitive normalization checks prevent unintended duplicates.
 
 ### 3. Paddy Transaction Lifecycle & Administrative Audit
-* **Unique Transaction ID Format:** `SSC-YYYYMMDD-XXXXXXXX` (e.g., `SSC-20261026-F98B23E1`) enforced with database uniqueness constraints.
+* **Unique Transaction ID Format:** `SSC-DDMMYYHMS` (e.g., `SSC-031226180942`) enforced with database uniqueness constraints.
 * **Status Workflow:** `PENDING` &rarr; `APPROVED` or `REJECTED`.
 * **Double-Decision & Race Condition Prevention:** Transactions can only be decided once from a `PENDING` state; concurrent or repeated decisions are safely rejected.
 * **Audit Metadata:** Records deciding administrator ID, decision timestamp, and optional rejection reason.

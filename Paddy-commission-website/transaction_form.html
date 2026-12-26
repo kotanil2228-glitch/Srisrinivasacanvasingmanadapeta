@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}New Paddy Transaction - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div style="max-width: 820px; margin: 0 auto;">
+    <div class="content-card">
+        <div class="card-header-styled">
+            <div>
+                <h2 class="card-title">🌾 New Paddy Booking / Transaction</h2>
+                <div class="card-subtitle-meta">
+                    Enter vehicle dispatch and paddy lot details for Sri Srinivasa Canvasing, Mandapeta.
+                </div>
+            </div>
+            <a href="{{ url_for('farmer_dashboard') }}" class="btn btn-outline btn-sm">
+                &larr; Back to Dashboard
+            </a>
+        </div>
+
+        {% if not active_mills %}
+            <div class="alert alert-warning" style="display: block;">
+                <strong>Notice:</strong> There are currently no active rice mills registered in the system.
+                Please contact the Sri Srinivasa Canvasing main office in Mandapeta to register and activate mills before booking lots.
+            </div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('new_transaction') }}" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <!-- Farmer Account Info -->
+            <div class="section-panel">
+                <h4 style="color: var(--primary-blue); margin-bottom: 12px; font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.6px;">
+                    1. Authenticated Farmer Profile
+                </h4>
+                <div class="form-grid-3">
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Farmer Name</label>
+                        <input type="text" class="form-control" value="{{ farmer['name'] }}" readonly style="background: #ECE7DA; font-weight: 600;">
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Farmer Mobile</label>
+                        <input type="text" class="form-control" value="{{ farmer['mobile'] }}" readonly style="background: #ECE7DA; font-weight: 600;">
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 0.8rem;">Village / Location *</label>
+                        <input type="text" name="village" class="form-control" value="{{ form_data.get('village', farmer['village']) }}" required>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Rice Mill Selection -->
+            <div class="notice-callout" style="margin-bottom: 20px;">
+                <label class="form-label" for="rice_mill_id" style="font-size: 1rem; color: #784B08;">
+                    2. Select Destination Rice Mill *
+                </label>
+                <select name="rice_mill_id" id="rice_mill_id" class="form-select" required {% if not active_mills %}disabled{% endif %}>
+                    <option value="">-- Choose from active authorized rice mills in Mandapeta --</option>
+                    {% for mill in active_mills %}
+                        <option value="{{ mill['id'] }}" {% if form_data.get('rice_mill_id')|string == mill['id']|string %}selected{% endif %}>
+                            {{ mill['mill_name'] }} {% if mill['location'] %}({{ mill['location'] }}){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+                <div class="form-text-muted" style="color: #8A580C;">
+                    ✓ Only active mills authorized by Sri Srinivasa Canvasing are shown. Manual text entry is prohibited.
+                </div>
+            </div>
+
+            <!-- Paddy Lot & Variety Specifications -->
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="paddy_type">3. Paddy Variety / Type *</label>
+                    <input list="paddy_varieties" name="paddy_type" id="paddy_type" class="form-control" placeholder="Select or type variety (e.g. BPT 5204)" value="{{ form_data.get('paddy_type', '') }}" required>
+                    <datalist id="paddy_varieties">
+                        <option value="BPT 5204 (Samba Mahsuri)">
+                        <option value="MTU 1010 (Cottondora Sannalu)">
+                        <option value="MTU 1061 (Indra)">
+                        <option value="MTU 1064 (Amara)">
+                        <option value="Swarna (MTU 7029)">
+                        <option value="RNR 15048 (Telangana Sona)">
+                        <option value="Super Fine Raw">
+                        <option value="Common Boiled Paddy">
+                    </datalist>
+                    <div class="form-text-muted">Common Godavari delta varieties available in list.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="number_of_bags">4. Number of Bags *</label>
+                    <input type="number" name="number_of_bags" id="number_of_bags" class="form-control" placeholder="e.g. 350" min="1" step="1" value="{{ form_data.get('number_of_bags', '') }}" required>
+                    <div id="weight_estimate_hint" class="form-text-muted" style="color: var(--emerald-primary); font-weight: 600;"></div>
+                </div>
+            </div>
+
+            <!-- Vehicle & Weight Specifications -->
+            <div class="form-grid-3">
+                <div class="form-group">
+                    <label class="form-label" for="vehicle_number">5. Vehicle Number *</label>
+                    <input type="text" name="vehicle_number" id="vehicle_number" class="form-control" placeholder="e.g. AP 31 TX 1234" value="{{ form_data.get('vehicle_number', '') }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="vehicle_weight_kg">6. Vehicle Weight (in Kilograms) *</label>
+                    <input type="number" name="vehicle_weight_kg" id="vehicle_weight_kg" class="form-control" placeholder="e.g. 26250" min="1" step="0.5" value="{{ form_data.get('vehicle_weight_kg', '') }}" required>
+                    <div class="form-text-muted">Total Kata weight recorded at weighbridge.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="driver_mobile">7. Driver Mobile Number *</label>
+                    <input type="tel" name="driver_mobile" id="driver_mobile" class="form-control" placeholder="10-digit driver number" maxlength="10" value="{{ form_data.get('driver_mobile', '') }}" required>
+                </div>
+            </div>
+
+            <!-- Transaction Generation Note -->
+            <div class="notice-callout-info" style="margin: 18px 0 22px;">
+                ℹ️ <strong>System Note:</strong> A unique readable Transaction ID in the format <code>SSC-DDMMYYHMS</code> (e.g. <code>SSC-031226180942</code>) will be assigned automatically upon submission, and your transaction will appear directly in both your dashboard and the Admin portal.
+            </div>
+
+            <div style="display: flex; gap: 14px; margin-top: 10px;">
+                <button type="submit" class="btn btn-emerald" style="flex: 2; padding: 12px; font-size: 1.02rem;" {% if not active_mills %}disabled{% endif %}>
+                    🌾 Submit Paddy Transaction
+                </button>
+                <a href="{{ url_for('farmer_dashboard') }}" class="btn btn-outline" style="flex: 1;">
+                    Cancel
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

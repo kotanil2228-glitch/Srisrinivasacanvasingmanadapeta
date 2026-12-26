@@ -182,6 +182,16 @@ def migrate_and_init_db():
                 payment_status TEXT NOT NULL DEFAULT 'PENDING',
                 payment_timestamp TEXT,
                 payment_notes TEXT,
+                waybill_no TEXT DEFAULT 'X',
+                short_qty REAL DEFAULT 0,
+                alv_qty REAL DEFAULT 0,
+                kgs_per_bag REAL DEFAULT 75,
+                nikaram REAL DEFAULT 0,
+                rate_per_bag REAL DEFAULT 0,
+                total_amount REAL DEFAULT 0,
+                kirai REAL DEFAULT 0,
+                rusum REAL DEFAULT 0,
+                net_amount REAL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE RESTRICT,
                 FOREIGN KEY (rice_mill_id) REFERENCES rice_mills(id) ON DELETE SET NULL,
@@ -205,6 +215,26 @@ def migrate_and_init_db():
                 cur.execute("ALTER TABLE transactions ADD COLUMN admin_edit_timestamp TEXT")
             if "admin_edit_notes" not in existing_tx_cols:
                 cur.execute("ALTER TABLE transactions ADD COLUMN admin_edit_notes TEXT")
+            if "rate_per_bag" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN rate_per_bag REAL DEFAULT 0")
+            if "total_amount" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN total_amount REAL DEFAULT 0")
+            if "waybill_no" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN waybill_no TEXT DEFAULT 'X'")
+            if "short_qty" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN short_qty REAL DEFAULT 0")
+            if "alv_qty" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN alv_qty REAL DEFAULT 0")
+            if "kgs_per_bag" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN kgs_per_bag REAL DEFAULT 75")
+            if "nikaram" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN nikaram REAL DEFAULT 0")
+            if "kirai" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN kirai REAL DEFAULT 0")
+            if "rusum" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN rusum REAL DEFAULT 0")
+            if "net_amount" not in existing_tx_cols:
+                cur.execute("ALTER TABLE transactions ADD COLUMN net_amount REAL DEFAULT 0")
 
             # 5. NOTIFICATIONS TABLE (For Farmer Dashboard Alerts & Admin Edits)
             cur.execute("""
@@ -220,7 +250,27 @@ def migrate_and_init_db():
             )
             """)
 
+            # 6. FARMER PAYMENTS / RTGS CREDIT LEDGER TABLE
+            cur.execute("""
+            CREATE TABLE IF NOT EXISTS farmer_payments(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                farmer_id INTEGER,
+                rice_mill_id INTEGER,
+                payment_date TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT 'RTGS',
+                credit_amount REAL NOT NULL DEFAULT 0,
+                notes TEXT,
+                created_by_admin_id INTEGER,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE CASCADE,
+                FOREIGN KEY (rice_mill_id) REFERENCES rice_mills(id) ON DELETE SET NULL,
+                FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL
+            )
+            """)
+
             # Indexes for performance and quick searching
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_fp_farmer ON farmer_payments(farmer_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_fp_date ON farmer_payments(payment_date)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_notif_farmer ON notifications(farmer_id)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_notif_unread ON notifications(farmer_id, is_read)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_tx_farmer ON transactions(farmer_id)")
@@ -275,6 +325,27 @@ def migrate_and_init_db():
                 payment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
                 payment_timestamp TIMESTAMP,
                 payment_notes TEXT,
+                waybill_no VARCHAR(50) DEFAULT 'X',
+                short_qty NUMERIC(10,2) DEFAULT 0,
+                alv_qty NUMERIC(10,2) DEFAULT 0,
+                kgs_per_bag NUMERIC(10,2) DEFAULT 75,
+                nikaram NUMERIC(12,2) DEFAULT 0,
+                rate_per_bag NUMERIC(10,2) DEFAULT 0,
+                total_amount NUMERIC(12,2) DEFAULT 0,
+                kirai NUMERIC(10,2) DEFAULT 0,
+                rusum NUMERIC(10,2) DEFAULT 0,
+                net_amount NUMERIC(12,2) DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS farmer_payments(
+                id SERIAL PRIMARY KEY,
+                farmer_id INTEGER REFERENCES farmers(id) ON DELETE CASCADE,
+                rice_mill_id INTEGER REFERENCES rice_mills(id) ON DELETE SET NULL,
+                payment_date DATE NOT NULL,
+                description VARCHAR(150) NOT NULL DEFAULT 'RTGS',
+                credit_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+                notes TEXT,
+                created_by_admin_id INTEGER REFERENCES admins(id) ON DELETE SET NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
             CREATE INDEX IF NOT EXISTS idx_tx_farmer ON transactions(farmer_id);

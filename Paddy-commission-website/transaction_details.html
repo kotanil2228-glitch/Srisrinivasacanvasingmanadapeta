@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}Transaction {{ tx['transaction_id'] }} - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div style="max-width: 880px; margin: 0 auto;">
+    <div class="content-card">
+        <div class="card-header-styled">
+            <div>
+                <h2 class="card-title">Paddy Transaction &amp; Billing Details</h2>
+                <div class="card-subtitle-meta">
+                    Transaction ID: <strong style="color: var(--primary-blue); font-family: monospace;">{{ tx['transaction_id'] }}</strong> &bull; Mandapeta, East Godavari
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px;">
+                <a href="{{ url_for('farmer_transactions') }}" class="btn btn-outline btn-sm">
+                    &larr; Back to History
+                </a>
+                <a href="{{ url_for('view_receipt', tx_id=tx['transaction_id']) }}" class="btn btn-primary btn-sm">
+                    🧾 View &amp; Print Receipt
+                </a>
+            </div>
+        </div>
+
+        <!-- Administrative Correction Notice -->
+        {% if tx['is_admin_edited'] %}
+            <div class="notice-callout-info">
+                <div style="font-weight: 700; font-size: 1rem; margin-bottom: 4px;">
+                    📝 Official Administrative Correction Applied
+                </div>
+                <div>
+                    Sri Srinivasa Canvasing office updated this paddy lot on <strong>{{ tx['admin_edit_timestamp'] }}</strong>.<br>
+                    <strong>Office Explanation / Notes:</strong> {{ tx['admin_edit_notes'] or 'Standard weighbridge / billing update' }}
+                </div>
+            </div>
+        {% endif %}
+
+        <!-- Payment Settlement Status Card -->
+        <div class="{{ 'notice-callout-emerald' if tx['payment_status'] == 'COMPLETED' else 'notice-callout' }}" style="padding: 18px 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                <div>
+                    <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);">
+                        Payment Settlement Status
+                    </span>
+                    <h3 style="font-family: var(--font-serif); margin: 4px 0 0; color: {{ 'var(--emerald-primary)' if tx['payment_status'] == 'COMPLETED' else '#9A640E' }};">
+                        {% if tx['payment_status'] == 'COMPLETED' %}
+                            ✅ Payment Has Been Completed
+                        {% else %}
+                            ⏳ Payment Settlement Pending
+                        {% endif %}
+                    </h3>
+                </div>
+
+                <div>
+                    {% if tx['payment_status'] == 'COMPLETED' %}
+                        <span class="badge badge-approved" style="font-size: 0.85rem; padding: 6px 16px;">
+                            Settled in Full ✅
+                        </span>
+                    {% else %}
+                        <span class="badge badge-pending" style="font-size: 0.85rem; padding: 6px 16px;">
+                            Payment Pending ⏳
+                        </span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div style="margin-top: 10px; font-size: 0.92rem;">
+                {% if tx['payment_status'] == 'COMPLETED' %}
+                    Payment has been finalized and transferred by Sri Srinivasa Canvasing.<br>
+                    <strong>Settlement Date:</strong> {{ tx['payment_timestamp'] }}<br>
+                    <strong>Payment Details:</strong> {{ tx['payment_notes'] or 'Settled in full via Canvasing Office' }}
+                {% else %}
+                    Payment settlement will be finalized once weighbridge and mill billing records are settled.
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Weighbridge, Nikaram & Net Billing Breakdown -->
+        <div class="section-panel" style="background: #FFFFFF;">
+            <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px;">
+                ⚖️ Weighbridge, Nikaram &amp; Net Billing Breakdown
+            </h4>
+            <div class="table-responsive" style="margin-bottom: 0;">
+                <table class="custom-table" style="font-size: 0.86rem;">
+                    <thead>
+                        <tr>
+                            <th>Waybill</th>
+                            <th>Bags</th>
+                            <th>Kata (kg)</th>
+                            <th>Short Qty</th>
+                            <th>Alv Qty</th>
+                            <th>Kgs</th>
+                            <th>Nikaram</th>
+                            <th>Rate (₹)</th>
+                            <th>Amount (₹)</th>
+                            <th>Kirai (₹)</th>
+                            <th>Rusum (₹)</th>
+                            <th>Net (₹)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>{{ tx['waybill_no'] }}</td>
+                            <td><strong>{{ tx['number_of_bags'] }}</strong></td>
+                            <td>{{ '{:,.0f}'.format(tx['kata']) }}</td>
+                            <td>{{ '{:,.0f}'.format(tx['short_qty']) }}</td>
+                            <td>{{ '{:,.0f}'.format(tx['alv_qty']) }}</td>
+                            <td>{{ '{:,.0f}'.format(tx['kgs_per_bag']) }}</td>
+                            <td><strong>{{ '{:,.2f}'.format(tx['nikaram']) }}</strong></td>
+                            <td>₹{{ '{:,.0f}'.format(tx['effective_rate']) }}</td>
+                            <td>₹{{ '{:,.0f}'.format(tx['computed_amount']) }}</td>
+                            <td>₹{{ '{:,.0f}'.format(tx['kirai']) }}</td>
+                            <td>₹{{ '{:,.0f}'.format(tx['rusum']) }}</td>
+                            <td><strong style="color: var(--emerald-primary); font-size: 1rem;">₹{{ '{:,.0f}'.format(tx['net_amount']) }}</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Specifications Breakdown -->
+        <div class="form-grid-2" style="margin-bottom: 24px;">
+            <div class="section-panel" style="margin-bottom: 0;">
+                <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+                    🌾 Paddy &amp; Mill Details
+                </h4>
+                <p><strong>Destination Rice Mill:</strong><br>
+                    <span style="font-size: 1.05rem; color: var(--primary-blue); font-weight: 700;">
+                        {{ tx['rice_mill_name_snapshot'] or tx['current_mill_name'] or 'Not recorded' }}
+                    </span>
+                    {% if tx['mill_location'] %}<br><small style="color: var(--text-muted);">({{ tx['mill_location'] }})</small>{% endif %}
+                </p>
+                <p style="margin-top: 10px;"><strong>Paddy Variety:</strong> {{ tx['paddy_type'] }}</p>
+                <p style="margin-top: 10px;"><strong>Bag Count:</strong> {{ tx['number_of_bags'] }} bags</p>
+                <p style="margin-top: 10px;"><strong>Transaction Timestamp:</strong> {{ tx['transaction_timestamp'] }}</p>
+            </div>
+
+            <div class="section-panel" style="margin-bottom: 0;">
+                <h4 class="section-panel-title" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px;">
+                    🚛 Vehicle &amp; Logistics
+                </h4>
+                <p><strong>Lorry / Vehicle Number:</strong> <code style="font-size: 1.05rem; font-weight: 700;">{{ tx['vehicle_number'] }}</code></p>
+                <p style="margin-top: 10px;"><strong>Kata Weight:</strong> {{ '{:,.1f}'.format(tx['kata']) }} kg</p>
+                <p style="margin-top: 10px;"><strong>Driver Mobile:</strong> {{ mask_mobile(tx['driver_mobile']) }}</p>
+                <p style="margin-top: 10px;"><strong>Farmer Origin:</strong> {{ tx['farmer_name'] }} ({{ tx['farmer_village'] }}, East Godavari)</p>
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 18px;">
+            <a href="{{ url_for('farmer_transactions') }}" class="btn btn-outline">
+                &larr; Back to My Transactions
+            </a>
+            <a href="{{ url_for('view_receipt', tx_id=tx['transaction_id']) }}" class="btn btn-primary">
+                🧾 Open Official Receipt
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

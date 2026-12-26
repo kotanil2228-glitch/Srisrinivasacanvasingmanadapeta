@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Transaction {{ tx['transaction_id'] }} - Admin{% endblock %}
+
+{% block content %}
+<div style="max-width: 820px; margin: 0 auto;">
+    <div class="content-card">
+        <div class="card-header-styled">
+            <div>
+                <h2 class="card-title">✏️ Edit Paddy Application Details</h2>
+                <div class="card-subtitle-meta">
+                    Lot: <strong style="color: var(--primary-blue); font-family: monospace;">{{ tx['transaction_id'] }}</strong> &bull; Farmer: <strong>{{ tx['farmer_name'] }}</strong> ({{ mask_mobile(tx['farmer_mobile']) }})
+                </div>
+            </div>
+            <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline btn-sm">
+                &larr; Back to Ledger View
+            </a>
+        </div>
+
+        <div class="notice-callout">
+            ℹ️ <strong>Administrative Override Notice:</strong> Edit rice mill, lorry, bag count, Kata, Waybill, Short Qty, Alv Qty, Kgs, Rate, Kirai, or Rusum. Nikaram, Amount, and Net Amount calculate automatically and notify the farmer's dashboard.
+        </div>
+
+        <form method="POST" action="{{ url_for('admin_transaction_edit', tx_id=tx['transaction_id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="form-group">
+                <label class="form-label" for="rice_mill_id">Destination Rice Mill *</label>
+                <select id="rice_mill_id" name="rice_mill_id" class="form-select" required>
+                    <option value="">-- Choose Authorized Rice Mill --</option>
+                    {% for mill in mills %}
+                        <option value="{{ mill['id'] }}" {% if (tx['rice_mill_id'] and tx['rice_mill_id'] == mill['id']) or (selected_mill_id == mill['id']) %}selected{% endif %}>
+                            {{ mill['mill_name'] }} {% if mill['location'] %}({{ mill['location'] }}){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-grid-3">
+                <div class="form-group">
+                    <label class="form-label" for="paddy_type">Paddy Variety *</label>
+                    <input type="text" id="paddy_type" name="paddy_type" class="form-control" value="{{ paddy_type if paddy_type is not none else tx['paddy_type'] }}" required placeholder="e.g. MTU 1010, K.N.M">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="number_of_bags">Bags *</label>
+                    <input type="number" id="number_of_bags" name="number_of_bags" class="form-control" value="{{ number_of_bags if number_of_bags is not none else tx['number_of_bags'] }}" required min="1" max="10000">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="waybill_no">Waybill</label>
+                    <input type="text" id="waybill_no" name="waybill_no" class="form-control" value="{{ waybill_no if waybill_no is not none else (tx['waybill_no'] or 'X') }}" placeholder="X">
+                </div>
+            </div>
+
+            <div class="form-grid-3">
+                <div class="form-group">
+                    <label class="form-label" for="vehicle_number">Lorry / Vehicle No. *</label>
+                    <input type="text" id="vehicle_number" name="vehicle_number" class="form-control" value="{{ vehicle_number if vehicle_number is not none else tx['vehicle_number'] }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="vehicle_weight_kg">Kata Weight (KG) *</label>
+                    <input type="number" step="0.01" id="vehicle_weight_kg" name="vehicle_weight_kg" class="form-control" value="{{ vehicle_weight_kg if vehicle_weight_kg is not none else tx['vehicle_weight_kg'] }}" required min="1">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="driver_mobile">Driver Mobile *</label>
+                    <input type="tel" id="driver_mobile" name="driver_mobile" class="form-control" value="{{ driver_mobile if driver_mobile is not none else tx['driver_mobile'] }}" required maxlength="10">
+                </div>
+            </div>
+
+            <div class="section-panel" style="margin-top: 8px; margin-bottom: 18px;">
+                <h4 class="section-panel-title" style="margin-bottom: 12px;">⚖️ Weighbridge &amp; Commission Billing</h4>
+                <div class="form-grid-3">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="short_qty">Short Qty (kg)</label>
+                        <input type="number" step="0.01" min="0" id="short_qty" name="short_qty" class="form-control" value="{{ short_qty if short_qty is not none else (tx['short_qty'] or 0) }}">
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="alv_qty">Alv Qty (kg)</label>
+                        <input type="number" step="0.01" min="0" id="alv_qty" name="alv_qty" class="form-control" value="{{ alv_qty if alv_qty is not none else (tx['alv_qty'] or 0) }}">
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="kgs_per_bag">Kgs per Unit</label>
+                        <input type="number" step="0.01" min="1" id="kgs_per_bag" name="kgs_per_bag" class="form-control" value="{{ kgs_per_bag if kgs_per_bag is not none else (tx['kgs_per_bag'] or 75) }}">
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="rate_per_bag">Rate (₹)</label>
+                        <input type="number" step="0.01" min="0" id="rate_per_bag" name="rate_per_bag" class="form-control" value="{{ rate_per_bag if rate_per_bag is not none else (tx['rate_per_bag'] or 0) }}">
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="kirai">Kirai (₹)</label>
+                        <input type="number" step="0.01" min="0" id="kirai" name="kirai" class="form-control" value="{{ kirai if kirai is not none else (tx['kirai'] or 0) }}">
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="rusum">Rusum (₹)</label>
+                        <input type="number" step="0.01" min="0" id="rusum" name="rusum" class="form-control" value="{{ rusum if rusum is not none else (tx['rusum'] or 0) }}">
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="edit_notes">Reason for Modification / Office Notes *</label>
+                <input type="text" id="edit_notes" name="edit_notes" class="form-control" value="{{ edit_notes or '' }}" placeholder="e.g. Updated Kata weight, Alv Qty, Rate, Kirai, and Rusum per mill slip" required>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 26px;">
+                <button type="submit" class="btn btn-primary" style="flex: 2; padding: 12px;">
+                    💾 Save Application Changes &amp; Notify Farmer
+                </button>
+                <a href="{{ url_for('admin_transaction_details', tx_id=tx['transaction_id']) }}" class="btn btn-outline" style="flex: 1;">
+                    Cancel
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

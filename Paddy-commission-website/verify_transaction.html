@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Transaction Verification - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div style="max-width: 660px; margin: 20px auto;">
+    <div class="content-card" style="text-align: center;">
+        {% if tx %}
+            <div style="font-size: 2.8rem; margin-bottom: 6px;">
+                {% if tx['status'] == 'REJECTED' %}❌
+                {% else %}✅{% endif %}
+            </div>
+
+            <h2 class="card-title" style="margin-bottom: 4px;">
+                Transaction Verification
+            </h2>
+
+            <div style="color: var(--gold-hover); font-weight: 700; font-size: 0.96rem; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.6px;">
+                {{ business_name }} &bull; Mandapeta, East Godavari District
+            </div>
+
+            <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 22px;">
+                <span class="badge {{ 'badge-rejected' if tx['status'] == 'REJECTED' else 'badge-approved' }}" style="font-size: 0.86rem; padding: 6px 16px;">
+                    Record Status: {{ tx['status'] }}
+                </span>
+
+                <span class="badge {{ 'badge-approved' if tx['payment_status'] == 'COMPLETED' else 'badge-pending' }}" style="font-size: 0.86rem; padding: 6px 16px;">
+                    Payment Status: {% if tx['payment_status'] == 'COMPLETED' %}Completed ✅{% else %}Pending ⏳{% endif %}
+                </span>
+            </div>
+
+            <!-- Public Non-Sensitive Details -->
+            <div class="section-panel" style="text-align: left; margin-bottom: 22px;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; font-size: 0.95rem;">
+                    <div>
+                        <span style="color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; font-weight: 700;">Transaction ID</span>
+                        <div style="font-weight: 700; font-family: monospace; color: var(--primary-blue); margin-top: 2px;">{{ tx['transaction_id'] }}</div>
+                    </div>
+
+                    <div>
+                        <span style="color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; font-weight: 700;">Transaction Date</span>
+                        <div style="font-weight: 600; margin-top: 2px;">{{ tx['transaction_timestamp'][:16] }}</div>
+                    </div>
+
+                    <div>
+                        <span style="color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; font-weight: 700;">Destination Rice Mill</span>
+                        <div style="font-weight: 700; color: var(--primary-blue); margin-top: 2px;">
+                            {{ tx['rice_mill_name_snapshot'] or tx['current_mill_name'] or 'Not recorded' }}
+                        </div>
+                    </div>
+
+                    <div>
+                        <span style="color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; font-weight: 700;">Paddy Variety</span>
+                        <div style="font-weight: 600; margin-top: 2px;">{{ tx['paddy_type'] }}</div>
+                    </div>
+
+                    <div>
+                        <span style="color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; font-weight: 700;">Bag Count</span>
+                        <div style="font-weight: 700; margin-top: 2px;">{{ tx['number_of_bags'] }} bags</div>
+                    </div>
+
+                    <div>
+                        <span style="color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; font-weight: 700;">Vehicle Registration</span>
+                        <div style="font-family: monospace; font-weight: 700; margin-top: 2px;">{{ tx['vehicle_number'] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 20px;">
+                🔒 This verification record was confirmed live from the Sri Srinivasa Canvasing database in Mandapeta, East Godavari District. Sensitive personal details (Aadhaar &amp; full credentials) are protected by role-based access.
+            </p>
+        {% else %}
+            <div style="font-size: 3rem; margin-bottom: 8px;">⚠️</div>
+            <h2 class="card-title" style="margin-bottom: 8px; color: #991B1B;">
+                Unrecognized Transaction Record
+            </h2>
+            <p style="color: var(--text-muted); margin-bottom: 20px;">
+                No matching paddy transaction was found in the Sri Srinivasa Canvasing registry for ID <code>{{ tx_id }}</code>.
+            </p>
+        {% endif %}
+
+        <div>
+            <a href="{{ url_for('home') }}" class="btn btn-outline">
+                Return to Home Page
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

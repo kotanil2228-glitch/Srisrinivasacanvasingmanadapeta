@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Farmer Login - SRI SRINIVASA CANVASING{% endblock %}
+
+{% block content %}
+<div style="max-width: 470px; margin: 22px auto;">
+    <div class="content-card">
+        <div class="card-header-styled" style="text-align: center; display: block;">
+            <div style="font-size: 2.1rem; margin-bottom: 6px;">👨‍🌾</div>
+            <h2 class="card-title" style="margin-bottom: 4px;">Farmer Login</h2>
+            <p class="card-subtitle-meta">
+                Access your paddy weighbridge ledger, RTGS credits &amp; official receipts.
+            </p>
+        </div>
+
+        <form method="POST" action="{{ url_for('login') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="form-group">
+                <label class="form-label" for="mobile">Registered Mobile Number</label>
+                <input type="tel" id="mobile" name="mobile" class="form-control" placeholder="10-digit mobile number" maxlength="10" value="{{ mobile or '' }}" required autofocus>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="password">Password</label>
+                <input type="password" id="password" name="password" class="form-control" placeholder="Enter your password" required>
+            </div>
+
+            <div style="margin-top: 16px;">
+                <button type="submit" class="btn btn-primary btn-block" style="padding: 12px; font-size: 1.02rem;">
+                    🌾 Sign In to Dashboard
+                </button>
+            </div>
+        </form>
+
+        <div style="text-align: center; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border-subtle); font-size: 0.94rem;">
+            <div>
+                <span style="color: var(--text-muted);">New to Sri Srinivasa Canvasing?</span>
+                <a href="{{ url_for('register') }}" style="color: var(--emerald-primary); font-weight: 700; margin-left: 6px;">
+                    Register here &rarr;
+                </a>
+            </div>
+            <div style="margin-top: 10px; font-size: 0.85rem;">
+                <a href="{{ url_for('admin_login') }}" style="color: var(--text-muted);">
+                    🛡️ Administrator Portal Login &rarr;
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
